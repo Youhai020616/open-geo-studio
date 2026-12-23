@@ -1,0 +1,159 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "ignoreUnknown": true,
+    "includes": [
+      "**",
+      "!!**/node_modules",
+      "!!**/dist",
+      "!!**/coverage",
+      "!!**/data",
+      "!!**/.open-geo-studio"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
+  "assist": {
+    "enabled": true,
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "style": {
+        "useImportType": "error",
+        "noNonNullAssertion": "warn"
+      },
+      "suspicious": {
+        "noExplicitAny": "warn"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["src/web/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "undici": "src/web/** must not import server-only package 'undici'.",
+                  "hono": "src/web/** must not import server-only package 'hono'.",
+                  "@hono/node-server": "src/web/** must not import server-only package '@hono/node-server'."
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "../core",
+                      "../core/*",
+                      "../core/**",
+                      "../../core",
+                      "../../core/*",
+                      "../../core/**",
+                      "../../../core",
+                      "../../../core/*",
+                      "../../../core/**",
+                      "../server",
+                      "../server/*",
+                      "../server/**",
+                      "../../server",
+                      "../../server/*",
+                      "../../server/**",
+                      "../../../server",
+                      "../../../server/*",
+                      "../../../server/**",
+                      "../cli",
+                      "../cli/*",
+                      "../cli/**",
+                      "../../cli",
+                      "../../cli/*",
+                      "../../cli/**",
+                      "../../../cli",
+                      "../../../cli/*",
+                      "../../../cli/**",
+                      "node:*",
+                      "hono/*",
+                      "@hono/*"
+                    ],
+                    "message": "src/web/** may only import from src/shared/** and browser-safe packages; server/core/Node imports are forbidden to prevent secret leaks."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/shared/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "react": "src/shared/** must remain isomorphic with zero React dependencies.",
+                  "react-dom": "src/shared/** must remain isomorphic with zero React dependencies.",
+                  "hono": "src/shared/** must remain isomorphic with zero Hono dependencies.",
+                  "undici": "src/shared/** must remain isomorphic with zero undici dependencies."
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "node:*",
+                      "../core",
+                      "../core/**",
+                      "../../core",
+                      "../../core/**",
+                      "../server",
+                      "../server/**",
+                      "../../server",
+                      "../../server/**",
+                      "../cli",
+                      "../cli/**",
+                      "../../cli",
+                      "../../cli/**",
+                      "../web",
+                      "../web/**",
+                      "../../web",
+                      "../../web/**"
+                    ],
+                    "message": "src/shared/** must remain pure and isomorphic (TypeScript + Zod + static JSON only)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/shared/rules/platform-rules-2026.json"],
+      "formatter": {
+        "enabled": false
+      }
+    }
+  ]
+}
