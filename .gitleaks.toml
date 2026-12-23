@@ -1,0 +1,10 @@
+title = "OpenGEO Studio Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow synthetic dummy secret fixtures strictly under tests/** while keeping all production code, scripts, skills, docs, Dockerfiles, and .env.example strictly scanned"
+paths = [
+  '''^tests/''',
+]
