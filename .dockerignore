@@ -1,0 +1,24 @@
+# Dependencies & build output
+node_modules
+dist
+coverage
+
+# Version control
+.git
+.gitignore
+
+# Local runtime data & secrets
+data
+.open-geo-studio
+.env
+.env.*
+
+# Tests & media assets not needed in runtime image
+tests
+docs/media
+
+# Editor & OS noise
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*

@@ -13,7 +13,8 @@
       "!!**/dist",
       "!!**/coverage",
       "!!**/data",
-      "!!**/.open-geo-studio"
+      "!!**/.open-geo-studio",
+      "!!**/*.md"
     ]
   },
   "formatter": {

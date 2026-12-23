@@ -1,0 +1,65 @@
+services:
+  open-geo-studio:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # Set INSTALL_CJK_FONT: "false" for air-gapped builds (then mount a .ttf/.otf font via OPEN_GEO_CJK_FONT_PATH)
+      args:
+        INSTALL_CJK_FONT: "true"
+    image: open-geo-studio:local
+    container_name: open-geo-studio
+    restart: unless-stopped
+    # Safe loopback bind by default: accessible only from this machine at http://127.0.0.1:3000.
+    # Change to "${OPEN_GEO_PORT:-3000}:3000" only behind a reverse proxy with OPEN_GEO_ALLOWED_HOSTS & OPEN_GEO_ACCESS_TOKEN.
+    ports:
+      - "127.0.0.1:${OPEN_GEO_PORT:-3000}:3000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      OPEN_GEO_HOST: "0.0.0.0"
+      OPEN_GEO_PORT: "3000"
+      # Persist SQLite DB, local assets, config.json (0600), and synced rules in the mounted ./data volume
+      OPEN_GEO_HOME_DIR: "/app/data"
+      OPEN_GEO_DATA_DIR: "/app/data"
+      # Optional security hardening when exposed behind a reverse proxy / custom domain:
+      # OPEN_GEO_ALLOWED_HOSTS: "geo.example.com,127.0.0.1"
+      # OPEN_GEO_CORS_ORIGINS: "https://geo.example.com"
+      # OPEN_GEO_MODE: "hosted"
+      # OPEN_GEO_ACCESS_TOKEN: "replace-with-strong-random-token"
+      #
+      # Optional: connect to the local Ollama service below (uncomment both lines & the ollama service):
+      # OPEN_GEO_LLM_PROVIDER: "ollama"
+      # OPEN_GEO_LLM_BASE_URL: "http://ollama:11434/v1"
+      # OPEN_GEO_LLM_MODEL: "qwen2.5:14b"
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+  # ----------------------------------------------------------------------------
+  # Optional 100% offline local LLM profile (Ollama)
+  # Uncomment this service and the OPEN_GEO_LLM_* variables above, then run:
+  #   docker compose --profile ollama up -d
+  #   docker compose exec ollama ollama pull qwen2.5:14b
+  # ----------------------------------------------------------------------------
+  # ollama:
+  #   image: ollama/ollama:latest
+  #   container_name: open-geo-studio-ollama
+  #   profiles: ["ollama"]
+  #   restart: unless-stopped
+  #   volumes:
+  #     - ollama_models:/root/.ollama
+
+# volumes:
+#   ollama_models:

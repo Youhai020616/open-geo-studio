@@ -12,6 +12,7 @@
     "src/shared/**/*.json",
     "scripts/**/*.ts",
     "tests/**/*.ts",
+    "tsup.config.ts",
     "vite.config.ts",
     "vitest.config.ts"
   ],
