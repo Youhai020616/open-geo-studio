@@ -5,8 +5,13 @@ import { fileURLToPath } from "node:url";
 import { Command, CommanderError } from "commander";
 import { registerAuditCommand } from "./commands/audit.js";
 import { registerCardCommand } from "./commands/card.js";
+import { registerCompareCommand } from "./commands/compare.js";
 import { registerExportCommand } from "./commands/export.js";
+import { registerFactsCommand } from "./commands/facts.js";
+import { registerImpactCommand } from "./commands/impact.js";
 import { registerLintCommand } from "./commands/lint.js";
+import { registerPlanCommand } from "./commands/plan.js";
+import { registerProbeCommand } from "./commands/probe.js";
 import { registerRepurposeCommand } from "./commands/repurpose.js";
 import { registerStudioCommand } from "./commands/studio.js";
 import { registerSyncRulesCommand } from "./commands/sync-rules.js";
@@ -30,7 +35,7 @@ export function createCliProgram(deps?: Partial<CliDeps>): Command {
   program
     .name("open-geo-studio")
     .description(
-      "Local-first open-source GEO Studio: zero-key 6-bot audit, BYOK multi-model writer, deterministic Satori visual cards, and offline 22-platform linter.",
+      "Local-first open-source GEO Studio: competitor & citation diagnostics, 8-category verifiable fact audit, action plans, BYOK writer, Satori visual cards, 22-platform linter, and ROI impact tracking.",
     )
     .version(CLI_VERSION, "-v, --version", "Output the OpenGEO Studio CLI version")
     .configureOutput({
@@ -45,6 +50,11 @@ export function createCliProgram(deps?: Partial<CliDeps>): Command {
 
   registerStudioCommand(program, runtime);
   registerAuditCommand(program, runtime);
+  registerFactsCommand(program, runtime);
+  registerCompareCommand(program, runtime);
+  registerProbeCommand(program, runtime);
+  registerPlanCommand(program, runtime);
+  registerImpactCommand(program, runtime);
   registerLintCommand(program, runtime);
   registerWriteCommand(program, runtime);
   registerRepurposeCommand(program, runtime);

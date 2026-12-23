@@ -5,8 +5,10 @@ import {
   LayoutGrid,
   Monitor,
   Moon,
+  Radar,
   Settings,
   Sun,
+  TrendingUp,
 } from "lucide-react";
 import type { HealthResponse } from "../../../shared/index.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
@@ -14,7 +16,7 @@ import { cn } from "../../lib/cn.js";
 import { type ThemeMode, useTheme } from "../../theme/ThemeProvider.js";
 import { BrandMark } from "../common/BrandMark.js";
 
-export type ActivePage = "writer" | "cards" | "library";
+export type ActivePage = "intelligence" | "writer" | "cards" | "impact" | "library";
 
 export interface SidebarProps {
   activePage: ActivePage;
@@ -34,6 +36,12 @@ export function Sidebar({ activePage, onNavigate, onOpenSettings, health }: Side
     icon: typeof FileText;
   }> = [
     {
+      id: "intelligence",
+      label: t("nav.intelligence"),
+      desc: t("nav.intelligenceDesc"),
+      icon: Radar,
+    },
+    {
       id: "writer",
       label: t("nav.writer"),
       desc: t("nav.writerDesc"),
@@ -44,6 +52,12 @@ export function Sidebar({ activePage, onNavigate, onOpenSettings, health }: Side
       label: t("nav.cards"),
       desc: t("nav.cardsDesc"),
       icon: LayoutGrid,
+    },
+    {
+      id: "impact",
+      label: t("nav.impact"),
+      desc: t("nav.impactDesc"),
+      icon: TrendingUp,
     },
     {
       id: "library",
@@ -286,14 +300,14 @@ export function Sidebar({ activePage, onNavigate, onOpenSettings, health }: Side
               type="button"
               onClick={() => onNavigate(item.id)}
               className={cn(
-                "flex flex-1 flex-col items-center gap-0.5 rounded-lg py-1 text-[11px] font-medium transition-colors",
+                "flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-lg px-1 py-1 text-[10px] font-medium transition-colors",
                 active
                   ? "text-primary-600 dark:text-primary-400"
                   : "text-slate-500 dark:text-slate-400",
               )}
             >
-              <Icon className="h-4 w-4" />
-              <span>{item.label}</span>
+              <Icon className="h-4 w-4 shrink-0" />
+              <span className="max-w-full truncate">{item.label}</span>
             </button>
           );
         })}

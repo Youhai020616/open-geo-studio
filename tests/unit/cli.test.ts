@@ -163,7 +163,7 @@ const TINY_PNG_BYTES = Buffer.from(
 
 describe("OpenGEO Studio CLI", () => {
   describe("program construction", () => {
-    it("exports createCliProgram with all 8 subcommands registered", () => {
+    it("exports createCliProgram with all 13 subcommands registered", () => {
       const program = createCliProgram({
         stdout: () => {},
         stderr: () => {},
@@ -173,8 +173,13 @@ describe("OpenGEO Studio CLI", () => {
       expect(names).toEqual([
         "audit",
         "card",
+        "compare",
         "export",
+        "facts",
+        "impact",
         "lint",
+        "plan",
+        "probe",
         "repurpose",
         "studio",
         "sync-rules",

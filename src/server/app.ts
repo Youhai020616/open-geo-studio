@@ -4,12 +4,21 @@ import path from "node:path";
 import { Hono } from "hono";
 import {
   type AuditUrlOptions,
+  type AuditVerifiableFactsOptions,
   auditUrl,
+  auditVerifiableFacts,
+  type CompareCompetitorsOptions,
   collectActiveSecrets,
+  compareCompetitors,
   createBuiltinScraper,
   createDefaultPublisherRegistry,
   createLlmClient,
   createSatoriImageProvider,
+  type FetchFreepostImpactOptions,
+  type FreepostImpactFetchFn,
+  fetchFreepostImpact,
+  type GenerateActionPlanOptions,
+  generateGeoActionPlan,
   type ImageProvider,
   type LlmClient,
   type LoadConfigOptions,
@@ -17,8 +26,11 @@ import {
   loadConfig,
   loadRuntimePlatformRules,
   openSqliteStorage,
+  type ProbeAiCitationsOptions,
   type PublisherRegistry,
+  probeAiCitations,
   type ResolvedConfig,
+  type SafeFetcher,
   type SafeFetchLike,
   type ScraperProvider,
   type SqliteStorage,
@@ -28,11 +40,20 @@ import {
   type WebhookSafeFetchLike,
 } from "../core/index.js";
 import type {
+  ActionPlanRequest,
   AppMode,
+  CitationProbeReport,
+  CitationProbeRequest,
+  CompetitorDiffReport,
+  CompetitorDiffRequest,
+  FreepostImpactSummary,
+  GeoActionPlan,
   GeoAuditReport,
   LlmRuntimeConfig,
   SettingsResponse,
   SettingsUpdateInput,
+  VerifiableFactAudit,
+  VerifiableFactAuditRequest,
 } from "../shared/index.js";
 import { AppHttpError, createErrorHandler } from "./middleware/error-handler.js";
 import {
@@ -50,8 +71,10 @@ import { createAuditRoutes } from "./routes/audit.js";
 import { createBrandsRoutes } from "./routes/brands.js";
 import { createCardsRoutes } from "./routes/cards.js";
 import { createCrawlRoutes } from "./routes/crawl.js";
+import { createDiagnosticsRoutes } from "./routes/diagnostics.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createHistoryRoutes } from "./routes/history.js";
+import { createImpactRoutes } from "./routes/impact.js";
 import { createLintRoutes } from "./routes/lint.js";
 import { createPublishersRoutes } from "./routes/publishers.js";
 import { createRepurposeRoutes } from "./routes/repurpose.js";
@@ -67,9 +90,29 @@ export interface ServerAppDeps {
   llmClientFactory?: (config: LlmRuntimeConfig) => LlmClient;
   scraper?: ScraperProvider;
   auditor?: (url: string, opts?: AuditUrlOptions) => Promise<GeoAuditReport>;
+  diagnosticFetcher?: SafeFetcher;
+  factAuditor?: (
+    input: VerifiableFactAuditRequest,
+    opts?: AuditVerifiableFactsOptions,
+  ) => Promise<VerifiableFactAudit>;
+  competitorComparator?: (
+    input: CompetitorDiffRequest,
+    opts?: CompareCompetitorsOptions,
+  ) => Promise<CompetitorDiffReport>;
+  citationProber?: (
+    llm: LlmClient,
+    input: CitationProbeRequest,
+    opts?: ProbeAiCitationsOptions,
+  ) => Promise<CitationProbeReport>;
+  actionPlanGenerator?: (
+    input: ActionPlanRequest,
+    opts?: GenerateActionPlanOptions,
+  ) => Promise<GeoActionPlan>;
   imageProvider?: ImageProvider;
   publishers?: PublisherRegistry;
   freepostFetch?: SafeFetchLike;
+  freepostImpactFetch?: FreepostImpactFetchFn;
+  freepostImpactFetcher?: (opts?: FetchFreepostImpactOptions) => Promise<FreepostImpactSummary>;
   webhookSafeFetch?: WebhookSafeFetchLike;
   mode?: AppMode;
   dataDir?: string;
@@ -99,6 +142,26 @@ export interface ServerRuntimeContext {
   readonly assetStore: LocalAssetStore;
   readonly scraper: ScraperProvider;
   readonly auditor: (url: string, opts?: AuditUrlOptions) => Promise<GeoAuditReport>;
+  readonly factAuditor: (
+    input: VerifiableFactAuditRequest,
+    opts?: AuditVerifiableFactsOptions,
+  ) => Promise<VerifiableFactAudit>;
+  readonly competitorComparator: (
+    input: CompetitorDiffRequest,
+    opts?: CompareCompetitorsOptions,
+  ) => Promise<CompetitorDiffReport>;
+  readonly citationProber: (
+    llm: LlmClient,
+    input: CitationProbeRequest,
+    opts?: ProbeAiCitationsOptions,
+  ) => Promise<CitationProbeReport>;
+  readonly actionPlanGenerator: (
+    input: ActionPlanRequest,
+    opts?: GenerateActionPlanOptions,
+  ) => Promise<GeoActionPlan>;
+  readonly fetchFreepostImpact: (
+    opts?: FetchFreepostImpactOptions,
+  ) => Promise<FreepostImpactSummary>;
   readonly imageProvider: ImageProvider;
   getConfig(): ResolvedConfig;
   getActiveSecrets(): string[];
@@ -286,6 +349,30 @@ export async function createServerApp(deps: ServerAppDeps = {}): Promise<ServerA
 
   const scraper = deps.scraper ?? createBuiltinScraper();
   const auditor = deps.auditor ?? auditUrl;
+  const factAuditor =
+    deps.factAuditor ??
+    ((input: VerifiableFactAuditRequest, opts?: AuditVerifiableFactsOptions) =>
+      auditVerifiableFacts(input, {
+        ...(deps.diagnosticFetcher ? { fetcher: deps.diagnosticFetcher } : {}),
+        ...opts,
+      }));
+  const competitorComparator =
+    deps.competitorComparator ??
+    ((input: CompetitorDiffRequest, opts?: CompareCompetitorsOptions) =>
+      compareCompetitors(input, {
+        ...(deps.diagnosticFetcher ? { fetcher: deps.diagnosticFetcher } : {}),
+        ...opts,
+      }));
+  const citationProber = deps.citationProber ?? probeAiCitations;
+  const actionPlanGenerator = deps.actionPlanGenerator ?? generateGeoActionPlan;
+  const freepostImpactFetchFn = deps.freepostImpactFetch ?? deps.freepostFetch;
+  const fetchFreepostImpactBound =
+    deps.freepostImpactFetcher ??
+    ((opts?: FetchFreepostImpactOptions) =>
+      fetchFreepostImpact({
+        ...(freepostImpactFetchFn ? { fetchFn: freepostImpactFetchFn } : {}),
+        ...opts,
+      }));
   const imageProvider = deps.imageProvider ?? createSatoriImageProvider();
 
   const buildPublishersFromConfig = (cfg: ResolvedConfig): PublisherRegistry => {
@@ -345,6 +432,11 @@ export async function createServerApp(deps: ServerAppDeps = {}): Promise<ServerA
     assetStore,
     scraper,
     auditor,
+    factAuditor,
+    competitorComparator,
+    citationProber,
+    actionPlanGenerator,
+    fetchFreepostImpact: fetchFreepostImpactBound,
     imageProvider,
     getConfig: () => currentConfig,
     getActiveSecrets: () => {
@@ -443,6 +535,8 @@ export async function createServerApp(deps: ServerAppDeps = {}): Promise<ServerA
   app.route("/api/history", createHistoryRoutes(ctx));
   app.route("/api/publishers", createPublishersRoutes(ctx));
   app.route("/api/settings", createSettingsRoutes(ctx));
+  app.route("/api/diagnostics", createDiagnosticsRoutes(ctx));
+  app.route("/api/impact", createImpactRoutes(ctx));
 
   // Explicit 404 for unknown `/api/*` paths (never fall through to SPA HTML).
   app.all("/api/*", (c) =>

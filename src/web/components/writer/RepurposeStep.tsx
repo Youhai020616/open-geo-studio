@@ -23,6 +23,8 @@ export interface RepurposeStepProps {
   brandDna: BrandDna;
   language: ContentLanguage;
   restoredResult?: RepurposeResult | null;
+  prefilledPlatforms?: PlatformId[];
+  prefillHint?: string;
   onPushFreepost: (draft: PublishDraft) => void;
 }
 
@@ -43,24 +45,35 @@ export function RepurposeStep({
   brandDna,
   language,
   restoredResult,
+  prefilledPlatforms,
+  prefillHint,
   onPushFreepost,
 }: RepurposeStepProps) {
   const { locale, t } = useI18n();
   const queryClient = useQueryClient();
 
   const allRules = useMemo(() => listPlatformRules(), []);
-  const [selectedPlatforms, setSelectedPlatforms] = useState<PlatformId[]>([
-    "zhihu",
-    "xiaohongshu",
-    "twitter",
-    "reddit",
-    "linkedin",
-  ]);
-  const [showAllPlatforms, setShowAllPlatforms] = useState(false);
+  const [selectedPlatforms, setSelectedPlatforms] = useState<PlatformId[]>(
+    prefilledPlatforms && prefilledPlatforms.length > 0
+      ? prefilledPlatforms
+      : ["zhihu", "xiaohongshu", "twitter", "reddit", "linkedin"],
+  );
+  const [showAllPlatforms, setShowAllPlatforms] = useState(
+    Boolean(prefilledPlatforms?.some((p) => !POPULAR_PLATFORMS.includes(p))),
+  );
   const [customMarkdown, setCustomMarkdown] = useState("");
   const [drafts, setDrafts] = useState<RepurposeDraft[]>(restoredResult?.drafts ?? []);
   const [historyId, setHistoryId] = useState<string | undefined>(restoredResult?.historyId);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (prefilledPlatforms && prefilledPlatforms.length > 0) {
+      setSelectedPlatforms(prefilledPlatforms);
+      if (prefilledPlatforms.some((p) => !POPULAR_PLATFORMS.includes(p))) {
+        setShowAllPlatforms(true);
+      }
+    }
+  }, [prefilledPlatforms]);
 
   useEffect(() => {
     if (restoredResult) {
@@ -163,6 +176,13 @@ export function RepurposeStep({
             {showAllPlatforms ? t("writer.repurposeShowLess") : t("writer.repurposeShowAll")}
           </button>
         </div>
+
+        {prefillHint && (
+          <div className="rounded-xl border border-primary-200/80 bg-primary-50/60 px-3.5 py-2.5 text-xs text-primary-900 dark:border-primary-500/30 dark:bg-primary-500/10 dark:text-primary-100">
+            <div className="font-semibold">{t("writer.actionPlanPrefillTitle")}</div>
+            <p className="mt-0.5 whitespace-pre-wrap text-[11px] opacity-90">{prefillHint}</p>
+          </div>
+        )}
 
         <div className="flex flex-wrap gap-2">
           {displayedRules.map((rule) => {

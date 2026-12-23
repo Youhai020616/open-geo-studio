@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowUpRight,
   Check,
+  ClipboardCheck,
   Clock,
   Copy,
   Download,
@@ -12,9 +13,12 @@ import {
   Image as ImageIcon,
   Layers,
   LayoutGrid,
+  ListChecks,
   Loader2,
+  Radar,
   Search,
   Trash2,
+  TrendingUp,
   UploadCloud,
   X,
 } from "lucide-react";
@@ -23,10 +27,15 @@ import type {
   ArticleBundle,
   AssetRecord,
   AssetSource,
+  CitationProbeReport,
+  CitationSnapshot,
+  CompetitorDiffReport,
+  GeoActionPlan,
   GeoAuditReport,
   HistoryDetail,
   HistoryType,
   RepurposeResult,
+  VerifiableFactAudit,
   VisualCardResult,
 } from "../../shared/index.js";
 import { SafeMarkdown } from "../components/common/SafeMarkdown.js";
@@ -201,12 +210,13 @@ export function LibraryPage({ onRestoreHistory }: LibraryPageProps) {
       case "visual_card":
         return LayoutGrid;
       case "competitor_gap":
+        return Radar;
       case "fact_audit":
-        return Search;
+        return ClipboardCheck;
       case "action_plan":
-        return FileText;
+        return ListChecks;
       case "impact_snapshot":
-        return Clock;
+        return TrendingUp;
     }
   };
 
@@ -221,13 +231,30 @@ export function LibraryPage({ onRestoreHistory }: LibraryPageProps) {
       case "visual_card":
         return t("library.filterCard");
       case "competitor_gap":
-        return "Competitor Gap";
+        return t("library.filterCompetitorGap");
       case "fact_audit":
-        return "Fact Audit";
+        return t("library.filterFactAudit");
       case "action_plan":
-        return "Action Plan";
+        return t("library.filterActionPlan");
       case "impact_snapshot":
-        return "Impact Snapshot";
+        return t("library.filterImpactSnapshot");
+    }
+  };
+
+  const restoreButtonLabel = (type: HistoryType): string => {
+    switch (type) {
+      case "visual_card":
+        return t("library.restoreToCards");
+      case "fact_audit":
+      case "competitor_gap":
+      case "action_plan":
+        return t("library.restoreToIntelligence");
+      case "impact_snapshot":
+        return t("library.restoreToImpact");
+      case "geo_audit":
+      case "article":
+      case "repurpose":
+        return t("library.restoreToWriter");
     }
   };
 
@@ -290,6 +317,163 @@ export function LibraryPage({ onRestoreHistory }: LibraryPageProps) {
                   <div className="font-semibold text-slate-900 dark:text-white">{fix.title}</div>
                   <div className="mt-0.5 text-slate-600 dark:text-slate-300">{fix.description}</div>
                 </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      );
+    }
+
+    if (detail.type === "fact_audit") {
+      const audit = (payload.audit ?? payload) as Partial<VerifiableFactAudit>;
+      return (
+        <div className="space-y-3 text-xs">
+          <div className="flex flex-wrap gap-2">
+            {typeof audit.overallScore === "number" && (
+              <span className="rounded-lg bg-primary-50 px-2.5 py-1 font-bold text-primary-700 dark:bg-primary-500/15 dark:text-primary-300">
+                {Math.round(audit.overallScore)}/100
+              </span>
+            )}
+            {typeof audit.presentCount === "number" && (
+              <span className="rounded-lg bg-emerald-50 px-2 py-1 font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                {audit.presentCount} {t("intelligence.factsPresent")}
+              </span>
+            )}
+            {typeof audit.missingCount === "number" && (
+              <span className="rounded-lg bg-rose-50 px-2 py-1 font-semibold text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
+                {audit.missingCount} {t("intelligence.factsMissing")}
+              </span>
+            )}
+          </div>
+          {Array.isArray(audit.criticalGaps) && audit.criticalGaps.length > 0 && (
+            <ul className="list-disc space-y-1 pl-4 text-slate-600 dark:text-slate-300">
+              {audit.criticalGaps.map((gap) => (
+                <li key={gap}>{gap}</li>
+              ))}
+            </ul>
+          )}
+          {typeof audit.aiInfoMd === "string" && (
+            <pre className="max-h-72 overflow-auto rounded-xl bg-slate-950 p-3 font-mono text-[11px] text-slate-100">
+              {audit.aiInfoMd}
+            </pre>
+          )}
+        </div>
+      );
+    }
+
+    if (detail.type === "competitor_gap") {
+      const raw = (payload.report ?? payload) as Record<string, unknown>;
+      if (Array.isArray(raw.queryResults)) {
+        const probe = raw as unknown as Partial<CitationProbeReport>;
+        return (
+          <div className="space-y-3 text-xs">
+            <div className="flex flex-wrap gap-2">
+              {typeof probe.myMentionRate === "number" && (
+                <span className="rounded-lg bg-primary-50 px-2.5 py-1 font-bold text-primary-700 dark:bg-primary-500/15 dark:text-primary-300">
+                  SOV: {probe.myMentionRate.toFixed(0)}%
+                </span>
+              )}
+              {probe.probeMode && (
+                <span className="rounded-lg bg-slate-100 px-2 py-1 font-mono text-[11px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                  {probe.probeMode}
+                </span>
+              )}
+            </div>
+            {Array.isArray(probe.competitorReasons) && probe.competitorReasons.length > 0 && (
+              <ul className="list-disc space-y-1 pl-4 text-slate-600 dark:text-slate-300">
+                {probe.competitorReasons.map((reason) => (
+                  <li key={reason}>{reason}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      }
+      const diff = raw as unknown as Partial<CompetitorDiffReport>;
+      return (
+        <div className="space-y-3 text-xs">
+          {diff.summary && <p className="text-slate-700 dark:text-slate-200">{diff.summary}</p>}
+          {Array.isArray(diff.advantages) && diff.advantages.length > 0 && (
+            <ul className="space-y-1.5">
+              {diff.advantages.slice(0, 6).map((adv) => (
+                <li
+                  key={`${adv.competitorUrl}:${adv.category}`}
+                  className="rounded-lg border border-slate-200 p-2.5 dark:border-slate-800"
+                >
+                  <div className="font-semibold text-slate-900 dark:text-white">
+                    {adv.competitorName} · {adv.category}
+                  </div>
+                  <div className="mt-0.5 text-slate-600 dark:text-slate-300">
+                    {adv.whyCompetitorWins}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      );
+    }
+
+    if (detail.type === "action_plan") {
+      const plan = (payload.plan ?? payload) as Partial<GeoActionPlan>;
+      return (
+        <div className="space-y-3 text-xs">
+          {plan.executiveSummary && (
+            <p className="text-slate-700 dark:text-slate-200">{plan.executiveSummary}</p>
+          )}
+          {plan.nextBestAction && (
+            <div className="rounded-xl bg-primary-50/70 p-3 text-primary-900 dark:bg-primary-500/15 dark:text-primary-200">
+              <div className="font-semibold">{t("intelligence.planNextBestAction")}</div>
+              <p className="mt-0.5">{plan.nextBestAction}</p>
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2 font-mono text-[11px]">
+            {Array.isArray(plan.modifySiteTasks) && (
+              <span className="rounded-lg bg-slate-100 px-2 py-1 dark:bg-slate-800">
+                {t("intelligence.planTabModify")}: {plan.modifySiteTasks.length}
+              </span>
+            )}
+            {Array.isArray(plan.createContentTasks) && (
+              <span className="rounded-lg bg-slate-100 px-2 py-1 dark:bg-slate-800">
+                {t("intelligence.planTabCreate")}: {plan.createContentTasks.length}
+              </span>
+            )}
+            {Array.isArray(plan.offsiteChannels) && (
+              <span className="rounded-lg bg-slate-100 px-2 py-1 dark:bg-slate-800">
+                {t("intelligence.planTabOffsite")}: {plan.offsiteChannels.length}
+              </span>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    if (detail.type === "impact_snapshot") {
+      const snap = (payload.snapshot ?? payload) as Partial<CitationSnapshot>;
+      return (
+        <div className="space-y-2.5 text-xs">
+          <div className="flex flex-wrap gap-2">
+            {snap.label && (
+              <span className="rounded-lg bg-primary-50 px-2.5 py-1 font-semibold text-primary-700 dark:bg-primary-500/15 dark:text-primary-300">
+                {snap.label}
+              </span>
+            )}
+            {typeof snap.myMentionRate === "number" && (
+              <span className="rounded-lg bg-emerald-50 px-2.5 py-1 font-mono font-bold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                {snap.myMentionRate.toFixed(0)}% ({snap.myMentionCount ?? 0}/
+                {snap.totalQueries ?? 0})
+              </span>
+            )}
+            {snap.myAvgRank != null && (
+              <span className="rounded-lg bg-slate-100 px-2 py-1 font-mono dark:bg-slate-800">
+                Rank #{snap.myAvgRank.toFixed(1)}
+              </span>
+            )}
+          </div>
+          {snap.report?.competitorReasons && snap.report.competitorReasons.length > 0 && (
+            <ul className="list-disc space-y-1 pl-4 text-slate-600 dark:text-slate-300">
+              {snap.report.competitorReasons.map((reason) => (
+                <li key={reason}>{reason}</li>
               ))}
             </ul>
           )}
@@ -385,6 +569,10 @@ export function LibraryPage({ onRestoreHistory }: LibraryPageProps) {
                 {(
                   [
                     { id: "all", label: t("library.filterAll") },
+                    { id: "fact_audit", label: t("library.filterFactAudit") },
+                    { id: "competitor_gap", label: t("library.filterCompetitorGap") },
+                    { id: "action_plan", label: t("library.filterActionPlan") },
+                    { id: "impact_snapshot", label: t("library.filterImpactSnapshot") },
                     { id: "geo_audit", label: t("library.filterAudit") },
                     { id: "article", label: t("library.filterArticle") },
                     { id: "repurpose", label: t("library.filterRepurpose") },
@@ -561,9 +749,7 @@ export function LibraryPage({ onRestoreHistory }: LibraryPageProps) {
                       onClick={() => onRestoreHistory(historyDetailQuery.data.item)}
                       className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700"
                     >
-                      {historyDetailQuery.data.item.type === "visual_card"
-                        ? t("library.restoreToCards")
-                        : t("library.restoreToWriter")}
+                      {restoreButtonLabel(historyDetailQuery.data.item.type)}
                       <ArrowUpRight className="h-3.5 w-3.5" />
                     </button>
                   </div>

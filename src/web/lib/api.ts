@@ -1,4 +1,5 @@
 import type {
+  ActionPlanRequest,
   ArticleBundle,
   ArticleGenerateInput,
   ArticleSseEvent,
@@ -7,15 +8,30 @@ import type {
   AssetRecord,
   BrandProfile,
   BrandProfileUpsertInput,
+  CitationProbeReport,
+  CitationProbeRequest,
+  CitationSnapshot,
+  CommercialValueSummary,
+  CompetitorDiffReport,
+  CompetitorDiffRequest,
+  ContentLanguage,
   CrawlRequest,
   CrawlResponse,
+  ExecutiveBrief,
   FreepostAccountsResponse,
   FreepostCredentialCheck,
+  FreepostImpactSummary,
+  GeoActionPlan,
   GeoAuditReport,
+  GeoCampaign,
+  GeoCampaignCreateInput,
+  GeoCampaignUpdateInput,
   HealthResponse,
   HistoryDetail,
   HistoryListQuery,
   HistoryListResponse,
+  ImpactMetricInput,
+  ImpactMetricRecord,
   PromptFanoutInput,
   PromptFanoutResult,
   PublishDraft,
@@ -28,12 +44,64 @@ import type {
   RepurposeResult,
   SettingsResponse,
   SettingsUpdateInput,
+  SnapshotComparison,
   ValidationProblem,
+  VerifiableFactAudit,
+  VerifiableFactAuditRequest,
   VisualCardInput,
   VisualCardResult,
 } from "../../shared/index.js";
 
 export type HealthWithCsrf = HealthResponse & { csrfToken?: string };
+
+export interface GeoUtmLink {
+  platform: string;
+  label: string;
+  url: string;
+  utmSource: string;
+  utmMedium: "geo_citation";
+  utmCampaign: string;
+}
+
+export interface GeoAttributionKit {
+  campaignName: string;
+  campaignSlug: string;
+  targetUrl: string;
+  utmLinks: GeoUtmLink[];
+  aiReferralRegex: string;
+  aiReferralDomains: readonly string[];
+  snippets: {
+    ga4: {
+      title: string;
+      channelName: string;
+      regex: string;
+      instructions: string;
+      snippet: string;
+    };
+    plausible: {
+      title: string;
+      instructions: string;
+      snippet: string;
+    };
+    umami: {
+      title: string;
+      instructions: string;
+      snippet: string;
+    };
+  };
+}
+
+export type FreepostImpactPeriod = "7d" | "30d" | "90d";
+
+export interface CampaignSummaryResponse {
+  campaign: GeoCampaign;
+  snapshots: CitationSnapshot[];
+  comparison: SnapshotComparison | null;
+  metrics: ImpactMetricRecord[];
+  freepostImpact: FreepostImpactSummary | null;
+  commercialValue: CommercialValueSummary;
+  attributionKit: GeoAttributionKit;
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -168,7 +236,7 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
   return (await res.json()) as T;
 }
 
-function toQueryString(params: Record<string, string | number | undefined>): string {
+function toQueryString(params: Record<string, string | number | boolean | undefined>): string {
   const sp = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && String(value).trim().length > 0) {
@@ -460,6 +528,168 @@ export const api = {
       body: JSON.stringify(input),
     });
   },
+
+  // ---------------------------------------------------------------------------
+  // R2: GEO Intelligence (Q1, Q2, Q3)
+  // ---------------------------------------------------------------------------
+
+  runFactAudit(
+    input: VerifiableFactAuditRequest,
+  ): Promise<{ audit: VerifiableFactAudit; historyId: string }> {
+    return requestJson("/api/diagnostics/facts", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  runCompetitorDiff(
+    input: CompetitorDiffRequest,
+  ): Promise<{ report: CompetitorDiffReport; historyId: string }> {
+    return requestJson("/api/diagnostics/competitors", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  runCitationProbe(
+    input: CitationProbeRequest & { snapshotLabel?: string },
+  ): Promise<{ report: CitationProbeReport; historyId: string; snapshotId?: string }> {
+    return requestJson("/api/diagnostics/citation-probe", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  generateActionPlan(
+    input: ActionPlanRequest,
+  ): Promise<{ plan: GeoActionPlan; historyId: string }> {
+    return requestJson("/api/diagnostics/action-plan", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  // ---------------------------------------------------------------------------
+  // R2: ROI & Impact (Q4)
+  // ---------------------------------------------------------------------------
+
+  listCampaigns(): Promise<{ campaigns: GeoCampaign[] }> {
+    return requestJson("/api/impact/campaigns");
+  },
+
+  createCampaign(input: GeoCampaignCreateInput): Promise<{ campaign: GeoCampaign }> {
+    return requestJson("/api/impact/campaigns", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateCampaign(id: string, input: GeoCampaignUpdateInput): Promise<{ campaign: GeoCampaign }> {
+    return requestJson(`/api/impact/campaigns/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  },
+
+  deleteCampaign(id: string): Promise<{ ok: true }> {
+    return requestJson(`/api/impact/campaigns/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+
+  getCampaignSummary(
+    id: string,
+    query: {
+      period?: FreepostImpactPeriod;
+      includeFreepost?: boolean;
+      assumedCpcUsd?: number;
+    } = {},
+  ): Promise<CampaignSummaryResponse> {
+    const qs = toQueryString({
+      period: query.period ?? "30d",
+      includeFreepost: query.includeFreepost ?? false,
+      assumedCpcUsd: query.assumedCpcUsd,
+    });
+    return requestJson(`/api/impact/campaigns/${encodeURIComponent(id)}/summary${qs}`);
+  },
+
+  createCampaignSnapshot(
+    id: string,
+    input: {
+      label: string;
+      report?: CitationProbeReport;
+      preferWebSearch?: boolean;
+    },
+  ): Promise<{ snapshot: CitationSnapshot; historyId?: string }> {
+    return requestJson(`/api/impact/campaigns/${encodeURIComponent(id)}/snapshots`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  deleteCampaignSnapshot(id: string, snapshotId: string): Promise<{ ok: true }> {
+    return requestJson(
+      `/api/impact/campaigns/${encodeURIComponent(id)}/snapshots/${encodeURIComponent(snapshotId)}`,
+      {
+        method: "DELETE",
+      },
+    );
+  },
+
+  recordCampaignMetric(
+    id: string,
+    input: Omit<ImpactMetricInput, "campaignId"> & { campaignId?: string },
+  ): Promise<{ metric: ImpactMetricRecord }> {
+    return requestJson(`/api/impact/campaigns/${encodeURIComponent(id)}/metrics`, {
+      method: "POST",
+      body: JSON.stringify({ ...input, campaignId: input.campaignId ?? id }),
+    });
+  },
+
+  deleteCampaignMetric(id: string, metricId: string): Promise<{ ok: true }> {
+    return requestJson(
+      `/api/impact/campaigns/${encodeURIComponent(id)}/metrics/${encodeURIComponent(metricId)}`,
+      {
+        method: "DELETE",
+      },
+    );
+  },
+
+  syncCampaignFreepost(
+    id: string,
+    input: {
+      period?: FreepostImpactPeriod;
+      platform?: string;
+      accountId?: string;
+      apiKey?: string;
+      baseUrl?: string;
+    } = {},
+  ): Promise<{
+    freepostImpact: FreepostImpactSummary;
+    commercialValue?: CommercialValueSummary;
+  }> {
+    return requestJson(`/api/impact/campaigns/${encodeURIComponent(id)}/freepost-sync`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  generateExecutiveBrief(
+    id: string,
+    input: {
+      language?: ContentLanguage;
+      competitorDiff?: CompetitorDiffReport;
+      citationProbe?: CitationProbeReport;
+      factAudit?: VerifiableFactAudit;
+      actionPlan?: GeoActionPlan;
+      freepostImpact?: FreepostImpactSummary;
+    } = {},
+  ): Promise<{ brief: ExecutiveBrief }> {
+    return requestJson(`/api/impact/campaigns/${encodeURIComponent(id)}/executive-brief`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
 };
 
 export function triggerBlobDownload(blob: Blob, filename: string): void {
@@ -471,6 +701,15 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function triggerTextDownload(
+  content: string,
+  filename: string,
+  mimeType = "text/plain;charset=utf-8",
+): void {
+  const blob = new Blob([content], { type: mimeType });
+  triggerBlobDownload(blob, filename);
 }
 
 export async function copyTextToClipboard(text: string): Promise<boolean> {

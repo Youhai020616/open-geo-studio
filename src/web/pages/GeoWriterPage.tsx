@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, FileText, Layers, Sparkles } from "lucide-react";
+import { CheckCircle2, FileText, Layers, Sparkles, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type {
   ArticleBundle,
@@ -8,9 +8,11 @@ import type {
   ContentLanguage,
   GeoAuditReport,
   HistoryDetail,
+  PlatformId,
   PublishDraft,
   RepurposeResult,
 } from "../../shared/index.js";
+import type { ActionPlanDraftHandoff } from "../components/intelligence/ActionPlanSection.js";
 import { FreepostDrawer } from "../components/publish/FreepostDrawer.js";
 import { ArticleOutputStep } from "../components/writer/ArticleOutputStep.js";
 import { BrandDnaStep } from "../components/writer/BrandDnaStep.js";
@@ -34,6 +36,8 @@ export interface GeoWriterPageProps {
   llmConfigured: boolean;
   restoredItem?: HistoryDetail | null;
   onClearRestoredItem?: () => void;
+  actionPlanPrefill?: ActionPlanDraftHandoff | null;
+  onClearActionPlanPrefill?: () => void;
   onCreateCoverCard: (prefill: CardPrefillPayload) => void;
   onOpenSettings: () => void;
 }
@@ -62,6 +66,8 @@ export function GeoWriterPage({
   llmConfigured,
   restoredItem,
   onClearRestoredItem,
+  actionPlanPrefill,
+  onClearActionPlanPrefill,
   onCreateCoverCard,
   onOpenSettings,
 }: GeoWriterPageProps) {
@@ -79,6 +85,9 @@ export function GeoWriterPage({
   const [brandHydrated, setBrandHydrated] = useState(false);
 
   const [topic, setTopic] = useState("");
+  const [specialRequirements, setSpecialRequirements] = useState("");
+  const [prefillSourceTitle, setPrefillSourceTitle] = useState<string | null>(null);
+  const [prefilledPlatforms, setPrefilledPlatforms] = useState<PlatformId[] | undefined>(undefined);
   const [keywordsText, setKeywordsText] = useState("");
   const [language, setLanguage] = useState<ContentLanguage>(locale);
   const [tone, setTone] = useState("");
@@ -114,6 +123,25 @@ export function GeoWriterPage({
     }
     setBrandHydrated(true);
   }, [brandHydrated, brandQuery.data]);
+
+  // Receive Action Plan prefill from GEO Intelligence (Q3 -> GEO Writer handoff)
+  useEffect(() => {
+    if (!actionPlanPrefill) {
+      return;
+    }
+    if (actionPlanPrefill.topic) {
+      setTopic(actionPlanPrefill.topic);
+    }
+    if (actionPlanPrefill.specialRequirements) {
+      setSpecialRequirements(actionPlanPrefill.specialRequirements);
+    }
+    if (actionPlanPrefill.targetPlatforms && actionPlanPrefill.targetPlatforms.length > 0) {
+      setPrefilledPlatforms(actionPlanPrefill.targetPlatforms);
+    }
+    setPrefillSourceTitle(actionPlanPrefill.sourceTitle ?? actionPlanPrefill.topic ?? null);
+    setStep(actionPlanPrefill.initialStep ?? 1);
+    onClearActionPlanPrefill?.();
+  }, [actionPlanPrefill, onClearActionPlanPrefill]);
 
   // Restore history item from Library
   useEffect(() => {
@@ -194,10 +222,14 @@ export function GeoWriterPage({
           : `https://${trimmedUrl}`
         : undefined;
 
+    const effectiveTopic = specialRequirements.trim()
+      ? `${topic.trim()}\n\n[Evidence & structural requirements: ${specialRequirements.trim()}]`
+      : topic.trim();
+
     try {
       await api.streamArticle(
         {
-          topic: topic.trim(),
+          topic: effectiveTopic,
           keywords,
           language,
           tone: tone.trim() || undefined,
@@ -326,6 +358,61 @@ export function GeoWriterPage({
         })}
       </div>
 
+      {/* Action Plan Prefill Brief Banner */}
+      {(prefillSourceTitle || specialRequirements.trim().length > 0) && step === 1 && (
+        <div className="no-print space-y-2.5 rounded-2xl border border-primary-200/90 bg-primary-50/60 p-4 dark:border-primary-500/30 dark:bg-primary-500/10">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="text-xs font-semibold text-primary-900 dark:text-primary-200">
+                {t("writer.actionPlanPrefillTitle")}
+                {prefillSourceTitle ? ` · ${prefillSourceTitle}` : ""}
+              </div>
+              {prefilledPlatforms && prefilledPlatforms.length > 0 && (
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-primary-800 dark:text-primary-300">
+                  <span>{t("writer.actionPlanPlatformsHint")}</span>
+                  {prefilledPlatforms.map((plat) => (
+                    <span
+                      key={plat}
+                      className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-primary-700 dark:bg-slate-900/70 dark:text-primary-300"
+                    >
+                      {plat}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSpecialRequirements("");
+                setPrefillSourceTitle(null);
+              }}
+              aria-label={t("writer.actionPlanDismiss")}
+              className="rounded-lg p-1 text-primary-700/70 hover:bg-primary-100 hover:text-primary-900 dark:text-primary-300 dark:hover:bg-primary-500/20"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div>
+            <label
+              htmlFor="writer-special-requirements"
+              className="mb-1 block text-[11px] font-medium text-primary-900 dark:text-primary-200"
+            >
+              {t("writer.actionPlanRequirementsLabel")}
+            </label>
+            <textarea
+              id="writer-special-requirements"
+              rows={2}
+              value={specialRequirements}
+              onChange={(e) => setSpecialRequirements(e.target.value)}
+              placeholder={t("writer.actionPlanRequirementsPlaceholder")}
+              className="w-full rounded-xl border border-primary-200/80 bg-white px-3 py-2 text-xs text-slate-900 focus:border-primary-500 focus:outline-none dark:border-primary-500/30 dark:bg-slate-950 dark:text-slate-100"
+            />
+          </div>
+        </div>
+      )}
+
       {/* Active Step Content */}
       {step === 1 && (
         <BrandDnaStep
@@ -381,6 +468,8 @@ export function GeoWriterPage({
           brandDna={brandDna}
           language={language}
           restoredResult={restoredRepurpose}
+          prefilledPlatforms={prefilledPlatforms}
+          prefillHint={specialRequirements.trim() || undefined}
           onPushFreepost={(draft) => setFreepostDraft(draft)}
         />
       )}

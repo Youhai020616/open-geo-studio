@@ -1,12 +1,17 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import type { compareCompetitors } from "../core/audit/competitor-diff.js";
+import type { auditVerifiableFacts } from "../core/audit/fact-auditor.js";
 import type { AuditUrlOptions } from "../core/audit/url-auditor.js";
 import type { loadConfig, loadRuntimePlatformRules } from "../core/config.js";
 import { redactSecret } from "../core/config.js";
+import type { generateGeoActionPlan } from "../core/engine/action-plan.js";
 import type { generateGeoArticle } from "../core/engine/article-gen.js";
 import type { extractBrandDna } from "../core/engine/brand-dna.js";
+import type { probeAiCitations } from "../core/engine/citation-probe.js";
 import type { repurposeArticle } from "../core/engine/repurpose.js";
 import type { generateVisualCard } from "../core/engine/visual-card.js";
+import type { fetchFreepostImpact } from "../core/impact/freepost-impact.js";
 import type { createSatoriImageProvider } from "../core/providers/image/satori-renderer.js";
 import type { LlmClient } from "../core/providers/llm/interface.js";
 import type { FreepostAdapter, FreepostAdapterOptions } from "../core/publishers/freepost.js";
@@ -51,6 +56,11 @@ export interface CliDeps {
   homeDir?: string;
   fetch: typeof globalThis.fetch;
   auditUrl?: (url: string, opts?: AuditUrlOptions) => Promise<GeoAuditReport>;
+  auditVerifiableFacts?: typeof auditVerifiableFacts;
+  compareCompetitors?: typeof compareCompetitors;
+  probeAiCitations?: typeof probeAiCitations;
+  generateGeoActionPlan?: typeof generateGeoActionPlan;
+  fetchFreepostImpact?: typeof fetchFreepostImpact;
   scrapeUrl?: (url: string, opts?: ScrapeOptions) => Promise<ScrapeResult>;
   createLlmClient?: (config: LlmRuntimeConfig) => LlmClient;
   extractBrandDna?: typeof extractBrandDna;
@@ -105,6 +115,11 @@ export function createCliRuntime(overrides?: Partial<CliDeps>): CliRuntime {
     homeDir: overrides?.homeDir,
     fetch: overrides?.fetch ?? globalThis.fetch.bind(globalThis),
     auditUrl: overrides?.auditUrl,
+    auditVerifiableFacts: overrides?.auditVerifiableFacts,
+    compareCompetitors: overrides?.compareCompetitors,
+    probeAiCitations: overrides?.probeAiCitations,
+    generateGeoActionPlan: overrides?.generateGeoActionPlan,
+    fetchFreepostImpact: overrides?.fetchFreepostImpact,
     scrapeUrl: overrides?.scrapeUrl,
     createLlmClient: overrides?.createLlmClient,
     extractBrandDna: overrides?.extractBrandDna,
@@ -338,6 +353,53 @@ export function parseScoreThreshold(raw: string): number | null {
   return score;
 }
 
+export function parseNonNegativeNumber(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed || !/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    return null;
+  }
+  const value = Number.parseFloat(trimmed);
+  if (!Number.isFinite(value) || value < 0) {
+    return null;
+  }
+  return value;
+}
+
+export function parseUnitInterval(raw: string): number | null {
+  const value = parseNonNegativeNumber(raw);
+  if (value === null || value > 1) {
+    return null;
+  }
+  return value;
+}
+
+export function isValidIsoDate(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return false;
+  }
+  const parsed = new Date(`${trimmed}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(trimmed);
+}
+
+export function parseBrandTargetList(raw: string | undefined): Array<{
+  name: string;
+  domain?: string;
+}> {
+  const items = parseCsvList(raw);
+  return items
+    .map((entry) => {
+      const eqIdx = entry.indexOf("=");
+      if (eqIdx > 0 && eqIdx < entry.length - 1) {
+        const name = entry.slice(0, eqIdx).trim();
+        const domain = entry.slice(eqIdx + 1).trim();
+        return domain ? { name, domain } : { name };
+      }
+      return { name: entry };
+    })
+    .filter((item) => item.name.length > 0);
+}
+
 export function validateHttpUrl(raw: string): URL | null {
   try {
     const parsed = new URL(raw.trim());
@@ -409,7 +471,7 @@ export function formatMissingLlmKeyHint(provider: string): string {
     '  - Anthropic Claude: export ANTHROPIC_API_KEY="sk-ant-..." (LLM_PROVIDER=anthropic)',
     "  - DeepSeek / Qwen / Kimi: export LLM_PROVIDER=openai-compat LLM_BASE_URL=... LLM_API_KEY=... LLM_MODEL=...",
     "  - Local Ollama (no key):  export LLM_PROVIDER=ollama LLM_MODEL=qwen2.5:14b",
-    "Tip: `audit`, `lint`, `card`, and `export --format zip|markdown|freepost-json` work with ZERO API keys.",
+    "Tip: `audit`, `facts`, `compare`, `plan`, `lint`, `card`, and `export --format zip|markdown|freepost-json` work with ZERO API keys.",
   ].join("\n");
 }
 
