@@ -526,9 +526,225 @@ function analyzeMarkdownAsset(url: string, content: string): ScannedPageRecord {
   };
 }
 
+const MULTI_PART_PUBLIC_SUFFIXES = new Set([
+  // UK
+  "co.uk",
+  "org.uk",
+  "ac.uk",
+  "gov.uk",
+  "me.uk",
+  "net.uk",
+  "ltd.uk",
+  "plc.uk",
+  // China / HK / TW / SG
+  "com.cn",
+  "net.cn",
+  "org.cn",
+  "gov.cn",
+  "edu.cn",
+  "ac.cn",
+  "com.hk",
+  "net.hk",
+  "org.hk",
+  "edu.hk",
+  "gov.hk",
+  "idv.hk",
+  "com.tw",
+  "net.tw",
+  "org.tw",
+  "edu.tw",
+  "gov.tw",
+  "idv.tw",
+  "com.sg",
+  "net.sg",
+  "org.sg",
+  "edu.sg",
+  "gov.sg",
+  // APAC
+  "com.au",
+  "net.au",
+  "org.au",
+  "edu.au",
+  "gov.au",
+  "asn.au",
+  "id.au",
+  "co.jp",
+  "ne.jp",
+  "or.jp",
+  "go.jp",
+  "ac.jp",
+  "ed.jp",
+  "gr.jp",
+  "lg.jp",
+  "co.kr",
+  "ne.kr",
+  "or.kr",
+  "go.kr",
+  "re.kr",
+  "pe.kr",
+  "ac.kr",
+  "co.in",
+  "net.in",
+  "org.in",
+  "gen.in",
+  "firm.in",
+  "ind.in",
+  "gov.in",
+  "ac.in",
+  "co.nz",
+  "net.nz",
+  "org.nz",
+  "govt.nz",
+  "ac.nz",
+  "com.my",
+  "net.my",
+  "org.my",
+  "edu.my",
+  "gov.my",
+  "co.id",
+  "or.id",
+  "ac.id",
+  "go.id",
+  "web.id",
+  "co.th",
+  "or.th",
+  "ac.th",
+  "go.th",
+  "in.th",
+  "com.vn",
+  "net.vn",
+  "org.vn",
+  "edu.vn",
+  "gov.vn",
+  "com.ph",
+  "net.ph",
+  "org.ph",
+  "gov.ph",
+  // Americas / EMEA
+  "com.br",
+  "net.br",
+  "org.br",
+  "gov.br",
+  "edu.br",
+  "com.mx",
+  "org.mx",
+  "gob.mx",
+  "edu.mx",
+  "com.ar",
+  "org.ar",
+  "gob.ar",
+  "co.za",
+  "org.za",
+  "net.za",
+  "gov.za",
+  "ac.za",
+  "co.il",
+  "org.il",
+  "ac.il",
+  "gov.il",
+  "com.tr",
+  "net.tr",
+  "org.tr",
+  "gov.tr",
+  // Multi-tenant hosting platforms (prevent cross-tenant subdomain pivoting)
+  "github.io",
+  "gitlab.io",
+  "vercel.app",
+  "netlify.app",
+  "pages.dev",
+  "web.app",
+  "firebaseapp.com",
+  "herokuapp.com",
+  "appspot.com",
+  "azurewebsites.net",
+  "cloudfront.net",
+  "fly.dev",
+  "workers.dev",
+  "onrender.com",
+  "readthedocs.io",
+  "myshopify.com",
+  "wordpress.com",
+  "blogspot.com",
+  "substack.com",
+  "notion.site",
+]);
+
+export const TRUSTED_FIRST_PARTY_SUBDOMAINS = new Set([
+  "docs",
+  "help",
+  "developer",
+  "developers",
+  "support",
+  "api",
+  "wiki",
+]);
+
+const IPV4_HOSTNAME_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+
 /**
- * Discovers up to `maxSubpages` strictly same-origin high-signal subpage URLs:
- * homepage links matching high-signal paths first, then standard probes.
+ * Extracts a safe registrable root domain (eTLD+1) from a hostname.
+ * Returns `null` for IPv4/IPv6 literals, `localhost`, single-label hosts, or bare public suffixes.
+ */
+export function getRegistrableRoot(hostname: string): string | null {
+  const clean = hostname.trim().toLowerCase().replace(/\.+$/, "");
+  if (clean.length === 0) return null;
+  if (clean === "localhost" || clean.endsWith(".localhost")) return null;
+  if (clean.includes(":") || clean.startsWith("[") || clean.endsWith("]")) return null;
+  if (IPV4_HOSTNAME_RE.test(clean)) return null;
+
+  const labels = clean.split(".");
+  if (labels.length < 2) return null;
+  if (labels.some((label) => label.length === 0)) return null;
+
+  const tld = labels[labels.length - 1] ?? "";
+  if (/^\d+$/.test(tld)) return null;
+
+  const lastTwo = `${labels[labels.length - 2]}.${tld}`;
+  if (MULTI_PART_PUBLIC_SUFFIXES.has(lastTwo)) {
+    if (labels.length < 3) return null;
+    return labels.slice(-3).join(".");
+  }
+
+  return lastTwo;
+}
+
+function getTrustedSubdomainLabel(candidate: URL, mainUrl: URL): string | null {
+  const mainRoot = getRegistrableRoot(mainUrl.hostname);
+  const candidateRoot = getRegistrableRoot(candidate.hostname);
+  if (!mainRoot || !candidateRoot || mainRoot !== candidateRoot) {
+    return null;
+  }
+  const candidateHost = candidate.hostname.trim().toLowerCase().replace(/\.+$/, "");
+  if (!candidateHost.endsWith(`.${candidateRoot}`)) {
+    return null;
+  }
+  const prefix = candidateHost.slice(0, candidateHost.length - candidateRoot.length - 1);
+  return TRUSTED_FIRST_PARTY_SUBDOMAINS.has(prefix) ? prefix : null;
+}
+
+/**
+ * Returns `true` when `candidate` is strictly same-origin with `mainUrl` OR shares the same
+ * protocol, port, and registrable root with a single trusted first-party doc subdomain prefix
+ * (`docs`, `help`, `developer`, `developers`, `support`, `api`, `wiki`).
+ */
+export function isAllowedFirstPartyUrl(candidate: URL, mainUrl: URL): boolean {
+  if (candidate.protocol !== "http:" && candidate.protocol !== "https:") {
+    return false;
+  }
+  if (candidate.origin === mainUrl.origin) {
+    return true;
+  }
+  if (candidate.protocol !== mainUrl.protocol || candidate.port !== mainUrl.port) {
+    return false;
+  }
+  return getTrustedSubdomainLabel(candidate, mainUrl) !== null;
+}
+
+/**
+ * Discovers up to `maxSubpages` safe first-party high-signal subpage URLs:
+ * same-origin and trusted first-party doc subdomain (`docs.*`, `developers.*`, etc.) links
+ * from the homepage first, then standard probes and a low-priority `https://docs.<root>/`
+ * probe candidate when subpage budget remains and no `docs.*` link was already found.
  */
 export function discoverSameOriginSubpages(
   mainFinalUrl: string,
@@ -539,6 +755,8 @@ export function discoverSameOriginSubpages(
   const limit = Math.max(1, Math.min(4, Math.floor(maxSubpages)));
   const mainParsed = assertSafeUrl(mainFinalUrl);
   const mainOrigin = mainParsed.origin;
+  const mainHost = mainParsed.hostname.trim().toLowerCase().replace(/\.+$/, "");
+  const mainRoot = getRegistrableRoot(mainHost);
   const excluded = new Set<string>([normalizeUrlForDedup(mainParsed.toString())]);
   for (const ex of alreadyExcludedUrls) {
     try {
@@ -565,14 +783,22 @@ export function discoverSameOriginSubpages(
       continue;
     }
 
-    // Strict same-origin policy — never follow cross-origin links.
-    if (resolved.protocol !== "http:" && resolved.protocol !== "https:") continue;
-    if (resolved.origin !== mainOrigin) continue;
+    // Enforce safe first-party policy (strict same-origin + trusted first-party doc subdomains only).
+    if (!isAllowedFirstPartyUrl(resolved, mainParsed)) continue;
     if (IGNORED_ASSET_EXT_RE.test(resolved.pathname)) continue;
 
     resolved.hash = "";
     const dedupKey = normalizeUrlForDedup(resolved.toString());
     if (excluded.has(dedupKey)) continue;
+
+    const trustedSubdomain =
+      resolved.origin !== mainOrigin ? getTrustedSubdomainLabel(resolved, mainParsed) : null;
+    if (
+      trustedSubdomain &&
+      /\/(?:login|signin|sign-in|signup|sign-up|register|auth)(?:\/|$)/i.test(resolved.pathname)
+    ) {
+      continue;
+    }
 
     const anchorText = cleanText(anchor.textContent).toLowerCase();
     const pathAndText = `${resolved.pathname.toLowerCase()} ${anchorText}`;
@@ -592,6 +818,20 @@ export function discoverSameOriginSubpages(
       else if (/\b(?:about|company)\b|关于我们/i.test(pathAndText)) bestWeight = 72;
     }
 
+    // Prioritize trusted first-party docs/developer/api subdomain links alongside core site pages.
+    if (trustedSubdomain) {
+      if (
+        trustedSubdomain === "docs" ||
+        trustedSubdomain === "developer" ||
+        trustedSubdomain === "developers" ||
+        trustedSubdomain === "api"
+      ) {
+        bestWeight = Math.max(bestWeight, bestWeight > 0 ? 94 : 91);
+      } else {
+        bestWeight = Math.max(bestWeight, bestWeight > 0 ? 88 : 86);
+      }
+    }
+
     if (bestWeight > 0) {
       const existing = scoredLinks.get(dedupKey);
       if (!existing || bestWeight > existing.weight) {
@@ -606,14 +846,56 @@ export function discoverSameOriginSubpages(
 
   const seenOrdered = new Set<string>(ordered.map((u) => normalizeUrlForDedup(u)));
 
-  // Append standard probes after homepage links to fill up to `limit`.
+  const hasDocsSubdomainLink =
+    mainRoot !== null &&
+    ordered.some((u) => {
+      try {
+        const host = new URL(u).hostname.trim().toLowerCase().replace(/\.+$/, "");
+        return host === `docs.${mainRoot}`;
+      } catch {
+        return false;
+      }
+    });
+
+  let docsProbeCandidate: string | null = null;
+  if (mainRoot && mainHost !== `docs.${mainRoot}` && !hasDocsSubdomainLink) {
+    const portSuffix = mainParsed.port ? `:${mainParsed.port}` : "";
+    const rawDocsUrl = `${mainParsed.protocol}//docs.${mainRoot}${portSuffix}/`;
+    try {
+      const parsedDocs = new URL(rawDocsUrl);
+      const docsDedupKey = normalizeUrlForDedup(parsedDocs.toString());
+      if (
+        isAllowedFirstPartyUrl(parsedDocs, mainParsed) &&
+        !excluded.has(docsDedupKey) &&
+        !seenOrdered.has(docsDedupKey)
+      ) {
+        docsProbeCandidate = parsedDocs.toString();
+      }
+    } catch {
+      // Ignore malformed probe URL.
+    }
+  }
+
+  // Reserve the final slot in remaining budget (when limit >= 2) for a low-priority `docs.<root>` probe.
+  const shouldAppendDocsProbe = docsProbeCandidate !== null && ordered.length < limit && limit >= 2;
+  const standardProbeLimit = shouldAppendDocsProbe ? limit - 1 : limit;
+
+  // Append standard probes after homepage links to fill up to `standardProbeLimit`.
   for (const probePath of STANDARD_SUBPAGE_PROBES) {
-    if (ordered.length >= limit) break;
+    if (ordered.length >= standardProbeLimit) break;
     const candidate = `${mainOrigin}${probePath}`;
     const dedupKey = normalizeUrlForDedup(candidate);
     if (excluded.has(dedupKey) || seenOrdered.has(dedupKey)) continue;
     seenOrdered.add(dedupKey);
     ordered.push(candidate);
+  }
+
+  if (shouldAppendDocsProbe && docsProbeCandidate && ordered.length < limit) {
+    const docsDedupKey = normalizeUrlForDedup(docsProbeCandidate);
+    if (!excluded.has(docsDedupKey) && !seenOrdered.has(docsDedupKey)) {
+      seenOrdered.add(docsDedupKey);
+      ordered.push(docsProbeCandidate);
+    }
   }
 
   return ordered.slice(0, limit);
@@ -1481,7 +1763,7 @@ function buildCriticalGaps(categories: readonly FactEvidenceItem[]): string[] {
 async function fetchRootTextAsset(
   fetcher: SafeFetcher,
   url: string,
-  expectedOrigin: string,
+  mainUrl: URL,
   opts: AuditVerifiableFactsOptions,
 ): Promise<SsrfFetchResult | null> {
   try {
@@ -1491,8 +1773,8 @@ async function fetchRootTextAsset(
       headers: { Accept: "text/plain,text/markdown,*/*;q=0.5" },
       signal: opts.signal,
     });
-    const finalOrigin = new URL(res.finalUrl).origin;
-    if (finalOrigin !== expectedOrigin) {
+    const finalParsed = assertSafeUrl(res.finalUrl);
+    if (!isAllowedFirstPartyUrl(finalParsed, mainUrl)) {
       return null;
     }
     return res;
@@ -1505,9 +1787,10 @@ async function fetchRootTextAsset(
 }
 
 /**
- * Audits a product website (plus up to `maxSubpages` strictly same-origin high-signal
- * subpages) across all 8 `VERIFIABLE_FACT_CATEGORIES` with zero LLM keys, and produces
- * an anti-hallucination `/ai-info.md` template + Schema.org JSON-LD.
+ * Audits a product website (plus up to `maxSubpages` safe first-party high-signal
+ * subpages including trusted `docs.<root>` subdomains) across all 8
+ * `VERIFIABLE_FACT_CATEGORIES` with zero LLM keys, and produces an
+ * anti-hallucination `/ai-info.md` template + Schema.org JSON-LD.
  */
 export async function auditVerifiableFacts(
   input: VerifiableFactAuditRequest,
@@ -1546,8 +1829,8 @@ export async function auditVerifiableFacts(
     : [];
 
   const [llmsSettled, aiInfoSettled, ...subpageSettled] = await Promise.allSettled([
-    fetchRootTextAsset(fetcher, llmsTxtUrl, origin, opts),
-    fetchRootTextAsset(fetcher, aiInfoMdUrl, origin, opts),
+    fetchRootTextAsset(fetcher, llmsTxtUrl, finalUrlObj, opts),
+    fetchRootTextAsset(fetcher, aiInfoMdUrl, finalUrlObj, opts),
     ...subpageUrls.map(async (subUrl): Promise<ScannedPageRecord | null> => {
       const res = await fetcher(subUrl, {
         timeoutMs: opts.timeoutMs,
@@ -1561,8 +1844,9 @@ export async function auditVerifiableFacts(
         return null;
       }
       const subFinal = assertSafeUrl(res.finalUrl);
-      // Enforce strict same-origin even after redirects.
-      if (subFinal.origin !== origin) {
+      // Re-verify post-redirect finalUrl against allowed first-party policy so
+      // redirects to external or untrusted domains are never absorbed as evidence.
+      if (!isAllowedFirstPartyUrl(subFinal, finalUrlObj)) {
         return null;
       }
       if (!looksLikeHtml(res.contentType, res.text) && /\.md(?:$|\?)/i.test(subFinal.pathname)) {

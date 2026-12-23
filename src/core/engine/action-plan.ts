@@ -12,6 +12,8 @@ import {
   type FactEvidenceItem,
   type GeoActionPlan,
   GeoActionPlanSchema,
+  type NonSocialVenue,
+  type NonSocialVenueType,
   type RecommendedChannel,
   type VerifiableFactAudit,
   type VerifiableFactCategory,
@@ -157,6 +159,10 @@ function getChannelTemplate(platform: PlatformId): ChannelTemplate {
   );
 }
 
+function hostMatches(lowerDomain: string, base: string): boolean {
+  return lowerDomain === base || lowerDomain.endsWith(`.${base}`);
+}
+
 function mapDomainOrTypeToPlatform(
   domain: string,
   sourceType: CitationSourceType,
@@ -178,19 +184,247 @@ function mapDomainOrTypeToPlatform(
       break;
   }
 
-  const lower = domain.toLowerCase();
-  if (lower === "bilibili.com" || lower.endsWith(".bilibili.com")) return "bilibili";
-  if (lower === "weibo.com" || lower.endsWith(".weibo.com")) return "weibo";
-  if (lower === "douyin.com" || lower.endsWith(".douyin.com")) return "douyin";
+  const lower = domain
+    .trim()
+    .toLowerCase()
+    .replace(/^www\./, "")
+    .replace(/\.+$/, "");
+  if (hostMatches(lower, "zhihu.com")) return "zhihu";
+  if (hostMatches(lower, "reddit.com")) return "reddit";
+  if (hostMatches(lower, "xiaohongshu.com") || hostMatches(lower, "xhslink.com"))
+    return "xiaohongshu";
+  if (hostMatches(lower, "twitter.com") || hostMatches(lower, "x.com")) return "twitter";
+  if (hostMatches(lower, "linkedin.com")) return "linkedin";
+  if (hostMatches(lower, "youtube.com") || lower === "youtu.be") return "youtube";
+  if (hostMatches(lower, "bilibili.com")) return "bilibili";
+  if (hostMatches(lower, "weibo.com")) return "weibo";
+  if (hostMatches(lower, "douyin.com")) return "douyin";
+  if (hostMatches(lower, "kuaishou.com")) return "kuaishou";
+  if (lower === "channels.weixin.qq.com") return "tencent";
   if (lower === "baijiahao.baidu.com") return "baijiahao";
-  if (lower === "xueqiu.com" || lower.endsWith(".xueqiu.com")) return "xueqiu";
-  if (lower === "hupu.com" || lower.endsWith(".hupu.com")) return "hupu";
-  if (lower === "threads.net" || lower.endsWith(".threads.net")) return "threads";
-  if (lower === "instagram.com" || lower.endsWith(".instagram.com")) return "instagram";
-  if (lower === "tiktok.com" || lower.endsWith(".tiktok.com")) return "tiktok";
-  if (lower === "facebook.com" || lower.endsWith(".facebook.com")) return "facebook";
-  if (lower === "pinterest.com" || lower.endsWith(".pinterest.com")) return "pinterest";
+  if (hostMatches(lower, "alipay.com")) return "alipay";
+  if (hostMatches(lower, "xueqiu.com")) return "xueqiu";
+  if (hostMatches(lower, "hupu.com")) return "hupu";
+  if (hostMatches(lower, "dayu.com")) return "dayu";
+  if (hostMatches(lower, "threads.net")) return "threads";
+  if (hostMatches(lower, "instagram.com")) return "instagram";
+  if (hostMatches(lower, "tiktok.com")) return "tiktok";
+  if (hostMatches(lower, "facebook.com")) return "facebook";
+  if (hostMatches(lower, "pinterest.com")) return "pinterest";
   return null;
+}
+
+const KNOWN_NON_SOCIAL_VENUE_LABELS: ReadonlyArray<{ domain: string; label: string }> = [
+  { domain: "github.com", label: "GitHub" },
+  { domain: "gitlab.com", label: "GitLab" },
+  { domain: "npmjs.com", label: "npm" },
+  { domain: "pypi.org", label: "PyPI" },
+  { domain: "g2.com", label: "G2 (Review & Comparison)" },
+  { domain: "capterra.com", label: "Capterra (Review & Comparison)" },
+  { domain: "producthunt.com", label: "Product Hunt" },
+  { domain: "trustpilot.com", label: "Trustpilot (Reviews)" },
+  { domain: "trustradius.com", label: "TrustRadius (Review & Comparison)" },
+  { domain: "alternativeto.net", label: "AlternativeTo (Comparison)" },
+  { domain: "sourceforge.net", label: "SourceForge (Software Directory)" },
+  { domain: "gartner.com", label: "Gartner Peer Insights" },
+  { domain: "forrester.com", label: "Forrester" },
+  { domain: "softwareadvice.com", label: "Software Advice (Reviews)" },
+  { domain: "getapp.com", label: "GetApp (Comparison)" },
+  { domain: "saashub.com", label: "SaaSHub (Comparison)" },
+  { domain: "slashdot.org", label: "Slashdot" },
+  { domain: "pcmag.com", label: "PCMag (Tech Reviews)" },
+  { domain: "wirecutter.com", label: "Wirecutter (Reviews)" },
+  { domain: "cnet.com", label: "CNET (Tech Reviews)" },
+  { domain: "zapier.com", label: "Zapier Blog (App Comparisons)" },
+  { domain: "36kr.com", label: "36kr (Tech Media)" },
+  { domain: "sspai.com", label: "少数派 sspai (Tech Media)" },
+  { domain: "juejin.cn", label: "掘金 Juejin (Dev Community)" },
+  { domain: "csdn.net", label: "CSDN (Dev Blog)" },
+  { domain: "cnblogs.com", label: "博客园 cnblogs (Dev Blog)" },
+  { domain: "infoq.cn", label: "InfoQ China (Tech Media)" },
+  { domain: "infoq.com", label: "InfoQ (Tech Media)" },
+  { domain: "mp.weixin.qq.com", label: "WeChat Official Account (公众号)" },
+  { domain: "jianshu.com", label: "简书 Jianshu (Blog)" },
+  { domain: "medium.com", label: "Medium (Publication / Blog)" },
+  { domain: "substack.com", label: "Substack (Newsletter)" },
+  { domain: "dev.to", label: "DEV.to (Dev Community)" },
+  { domain: "hashnode.dev", label: "Hashnode (Dev Blog)" },
+  { domain: "techcrunch.com", label: "TechCrunch (Tech Media)" },
+  { domain: "theverge.com", label: "The Verge (Tech Media)" },
+  { domain: "wired.com", label: "WIRED (Tech Media)" },
+  { domain: "forbes.com", label: "Forbes (Media)" },
+  { domain: "hbr.org", label: "Harvard Business Review" },
+  { domain: "news.ycombinator.com", label: "Hacker News" },
+  { domain: "stackoverflow.com", label: "Stack Overflow" },
+  { domain: "wikipedia.org", label: "Wikipedia" },
+  { domain: "v2ex.com", label: "V2EX (Dev Community)" },
+];
+
+const VENUE_TYPE_SPECIFICITY: Record<NonSocialVenueType, number> = {
+  github: 4,
+  review_comparison: 3,
+  media_blog: 2,
+  other: 1,
+};
+
+function isNonSocialVenueType(sourceType: CitationSourceType): sourceType is NonSocialVenueType {
+  return (
+    sourceType === "github" ||
+    sourceType === "review_comparison" ||
+    sourceType === "media_blog" ||
+    sourceType === "other"
+  );
+}
+
+function getNonSocialVenueLabel(domain: string, venueType: NonSocialVenueType): string {
+  const lower = domain
+    .trim()
+    .toLowerCase()
+    .replace(/^www\./, "")
+    .replace(/\.+$/, "");
+  for (const entry of KNOWN_NON_SOCIAL_VENUE_LABELS) {
+    if (hostMatches(lower, entry.domain)) {
+      return entry.label;
+    }
+  }
+  switch (venueType) {
+    case "github":
+      return `${lower} (Code & Docs)`;
+    case "review_comparison":
+      return `${lower} (Review & Comparison)`;
+    case "media_blog":
+      return `${lower} (Media & Blog)`;
+    default:
+      return `${lower} (Authority Site)`;
+  }
+}
+
+function buildNonSocialVenueAction(params: {
+  brandName: string;
+  domain: string;
+  label: string;
+  venueType: NonSocialVenueType;
+  language: "en" | "zh";
+}): string {
+  const { brandName, domain, label, venueType, language } = params;
+  const isZh = language === "zh";
+
+  switch (venueType) {
+    case "review_comparison":
+      return isZh
+        ? `认领并更新 ${brandName} 在 ${label}（${domain}）的产品档案：补齐可验证价格档位与竞品对比参数，并持续收集已核验真实用户评价。`
+        : `Claim and update ${brandName}'s listing on ${label} (${domain}) with verified pricing tiers, feature/limit comparison specs, and verified customer reviews.`;
+    case "github":
+      return isZh
+        ? `完善 ${brandName} 在 ${label}（${domain}）的开源/文档仓库：在 README 中发布可复现基准测试数据、系统架构说明、可运行示例与官网文档/定价链接。`
+        : `Publish clear README benchmarks, architecture overview, runnable quickstart examples, and canonical docs/pricing links for ${brandName} on ${label} (${domain}).`;
+    case "media_blog":
+      return isZh
+        ? `向 ${label}（${domain}）投稿或发布 ${brandName} 创始人深度拆解、技术实测或可复现基准案例研究，附可验证数据与官网权威链接。`
+        : `Pitch or publish a founder teardown or reproducible benchmark case study featuring ${brandName} on ${label} (${domain}) with verifiable metrics and canonical links.`;
+    default:
+      return isZh
+        ? `核查竞品在 ${domain} 被 AI 引用的具体页面结构，补充 ${brandName} 的权威事实说明、对比参考或生态收录条目。`
+        : `Inspect how competitors are cited on ${domain} and publish updated factual documentation, comparison references, or ecosystem listings for ${brandName}.`;
+  }
+}
+
+function buildNonSocialVenues(
+  brandName: string,
+  language: "en" | "zh",
+  citationProbe?: CitationProbeReport,
+): NonSocialVenue[] {
+  if (!citationProbe || citationProbe.topCitedDomains.length === 0) {
+    return [];
+  }
+
+  const totalCitations = citationProbe.topCitedDomains.reduce((sum, d) => sum + d.count, 0);
+  const aggregated = new Map<
+    string,
+    {
+      domain: string;
+      venueType: NonSocialVenueType;
+      count: number;
+      exampleUrls: string[];
+    }
+  >();
+
+  for (const dom of citationProbe.topCitedDomains) {
+    if (dom.count <= 0) continue;
+    if (dom.sourceType === "official_my_brand" || dom.sourceType === "official_competitor") {
+      continue;
+    }
+    if (!isNonSocialVenueType(dom.sourceType)) continue;
+    if (mapDomainOrTypeToPlatform(dom.domain, dom.sourceType) !== null) continue;
+
+    const normalizedDomain = dom.domain
+      .trim()
+      .toLowerCase()
+      .replace(/^www\./, "")
+      .replace(/\.+$/, "");
+    if (normalizedDomain.length === 0) continue;
+
+    const existing = aggregated.get(normalizedDomain);
+    if (existing) {
+      existing.count += dom.count;
+      if (VENUE_TYPE_SPECIFICITY[dom.sourceType] > VENUE_TYPE_SPECIFICITY[existing.venueType]) {
+        existing.venueType = dom.sourceType;
+      }
+      for (const u of dom.exampleUrls) {
+        const trimmed = u.trim();
+        if (trimmed.length > 0 && !existing.exampleUrls.includes(trimmed)) {
+          existing.exampleUrls.push(trimmed);
+        }
+      }
+    } else {
+      const urls: string[] = [];
+      for (const u of dom.exampleUrls) {
+        const trimmed = u.trim();
+        if (trimmed.length > 0 && !urls.includes(trimmed)) {
+          urls.push(trimmed);
+        }
+      }
+      aggregated.set(normalizedDomain, {
+        domain: normalizedDomain,
+        venueType: dom.sourceType,
+        count: dom.count,
+        exampleUrls: urls,
+      });
+    }
+  }
+
+  const sorted = Array.from(aggregated.values())
+    .sort((a, b) => b.count - a.count || a.domain.localeCompare(b.domain))
+    .slice(0, 6);
+
+  return sorted.map((entry) => {
+    const share =
+      totalCitations > 0
+        ? Math.min(100, Math.round((entry.count / totalCitations) * 1000) / 10)
+        : 0;
+    const label = getNonSocialVenueLabel(entry.domain, entry.venueType);
+    const reason =
+      language === "zh"
+        ? `基于实时引用探测观测：${label}（${entry.domain}）占本次 AI 引用来源的 ${share}%（${entry.count}/${totalCitations} 次引用），属于非社媒高权重引用阵地。`
+        : `Observed in AI citation probe: ${label} (${entry.domain}) accounted for ${share}% (${entry.count}/${totalCitations}) of cited sources as a high-authority non-social venue.`;
+    const recommendedAction = buildNonSocialVenueAction({
+      brandName,
+      domain: entry.domain,
+      label,
+      venueType: entry.venueType,
+      language,
+    });
+
+    return {
+      venueType: entry.venueType,
+      domain: entry.domain,
+      label,
+      citationSharePercent: share,
+      exampleUrls: entry.exampleUrls.slice(0, 3),
+      reason,
+      recommendedAction,
+    };
+  });
 }
 
 function buildOffsiteChannels(
@@ -973,6 +1207,7 @@ function buildDeterministicSummaries(params: {
   modifySiteTasks: readonly ActionPlanTask[];
   createContentTasks: readonly ActionPlanTask[];
   offsiteChannels: readonly RecommendedChannel[];
+  nonSocialVenues: readonly NonSocialVenue[];
 }): { executiveSummary: string; nextBestAction: string } {
   const {
     brandName,
@@ -983,6 +1218,7 @@ function buildDeterministicSummaries(params: {
     modifySiteTasks,
     createContentTasks,
     offsiteChannels,
+    nonSocialVenues,
   } = params;
 
   const isZh = language === "zh";
@@ -1022,9 +1258,36 @@ function buildDeterministicSummaries(params: {
     )
     .join(", ");
 
+  const nonSocialShareTotal = Math.min(
+    100,
+    Math.round(nonSocialVenues.reduce((sum, v) => sum + (v.citationSharePercent ?? 0), 0) * 10) /
+      10,
+  );
+  const observedSocialShareTotal = offsiteChannels.reduce(
+    (sum, c) => sum + (c.citationSharePercent ?? 0),
+    0,
+  );
+  const hasMeaningfulNonSocialVenues =
+    nonSocialVenues.length > 0 &&
+    (nonSocialShareTotal >= 20 || nonSocialShareTotal >= observedSocialShareTotal);
+
+  const topNonSocialNames = nonSocialVenues
+    .slice(0, 3)
+    .map((v) =>
+      v.citationSharePercent !== undefined ? `${v.label} (${v.citationSharePercent}%)` : v.label,
+    )
+    .join(", ");
+
+  const nonSocialSummaryClause =
+    nonSocialVenues.length > 0
+      ? isZh
+        ? `；高权重非社媒引用阵地（合计 ${nonSocialShareTotal}%）：${topNonSocialNames}`
+        : `; high-authority non-social venues (${nonSocialShareTotal}% citation share): ${topNonSocialNames}`
+      : "";
+
   const executiveSummary = isZh
-    ? `${brandName} GEO 行动计划已基于真实诊断证据生成：${parts.length > 0 ? `${parts.join("；")}。` : "基于基线诊断模型。"}共规划 ${p0Count} 项 P0 级高优任务（${modifySiteTasks.length} 项官网改造 + ${createContentTasks.length} 项核心内容建设），建议优先分发阵地：${topChannelNames}。`
-    : `Evidence-driven GEO action plan for ${brandName}: ${parts.length > 0 ? `${parts.join("; ")}. ` : "Generated from baseline GEO readiness heuristics. "}Prioritizes ${p0Count} P0 task(s) (${modifySiteTasks.length} on-site modifications, ${createContentTasks.length} pillar content tasks) with top offsite channels: ${topChannelNames}.`;
+    ? `${brandName} GEO 行动计划已基于真实诊断证据生成：${parts.length > 0 ? `${parts.join("；")}。` : "基于基线诊断模型。"}共规划 ${p0Count} 项 P0 级高优任务（${modifySiteTasks.length} 项官网改造 + ${createContentTasks.length} 项核心内容建设），建议优先分发阵地：${topChannelNames}${nonSocialSummaryClause}。`
+    : `Evidence-driven GEO action plan for ${brandName}: ${parts.length > 0 ? `${parts.join("; ")}. ` : "Generated from baseline GEO readiness heuristics. "}Prioritizes ${p0Count} P0 task(s) (${modifySiteTasks.length} on-site modifications, ${createContentTasks.length} pillar content tasks) with top offsite channels: ${topChannelNames}${nonSocialSummaryClause}.`;
 
   const topTask =
     modifySiteTasks.find((t) => t.priority === "P0") ??
@@ -1032,13 +1295,21 @@ function buildDeterministicSummaries(params: {
     modifySiteTasks[0] ??
     createContentTasks[0];
 
+  const leadNonSocial = nonSocialVenues[0];
+  const nonSocialNextAddon =
+    hasMeaningfulNonSocialVenues && leadNonSocial
+      ? isZh
+        ? ` 同时优先布局非社媒高权重引用源 ${leadNonSocial.label}（占 ${leadNonSocial.citationSharePercent ?? 0}%，非社媒合计 ${nonSocialShareTotal}%）：${leadNonSocial.recommendedAction}`
+        : ` In parallel, prioritize high-authority non-social venue ${leadNonSocial.label} (${leadNonSocial.citationSharePercent ?? 0}% share; ${nonSocialShareTotal}% non-social total): ${leadNonSocial.recommendedAction}`
+      : "";
+
   const nextBestAction = topTask
     ? isZh
-      ? `[${topTask.priority}] 立即执行「${topTask.title}」（目标：${topTask.targetPathOrPlatform}）— ${topTask.expectedImpact}`
-      : `[${topTask.priority}] Start with "${topTask.title}" (${topTask.targetPathOrPlatform}) — ${topTask.expectedImpact}`
+      ? `[${topTask.priority}] 立即执行「${topTask.title}」（目标：${topTask.targetPathOrPlatform}）— ${topTask.expectedImpact}${nonSocialNextAddon}`
+      : `[${topTask.priority}] Start with "${topTask.title}" (${topTask.targetPathOrPlatform}) — ${topTask.expectedImpact}${nonSocialNextAddon}`
     : isZh
-      ? `立即完善 ${brandName} 官网 /ai-info.md 并启动核心对比内容分发。`
-      : `Deploy /ai-info.md for ${brandName} and launch comparison content on top offsite channels.`;
+      ? `立即完善 ${brandName} 官网 /ai-info.md 并启动核心对比内容分发。${nonSocialNextAddon}`
+      : `Deploy /ai-info.md for ${brandName} and launch comparison content on top offsite channels.${nonSocialNextAddon}`;
 
   return { executiveSummary, nextBestAction };
 }
@@ -1052,7 +1323,8 @@ const LlmSummaryEnrichmentSchema = z.object({
  * Q3 Evidence-Driven GEO Action Plan Generator:
  * Works 100% deterministically with ZERO LLM keys from `factAudit`, `competitorDiff`,
  * and/or `citationProbe`, mapping evidence directly into prioritized P0/P1/P2 on-site
- * modifications, GEO Writer-ready content tasks, and citation-ranked offsite channels.
+ * modifications, GEO Writer-ready content tasks, citation-ranked offsite social channels,
+ * and high-authority non-social venues (GitHub, review/comparison directories, tech media).
  * Optionally refines executive phrasing when an `LlmClient` is provided.
  */
 export async function generateGeoActionPlan(
@@ -1062,6 +1334,11 @@ export async function generateGeoActionPlan(
   const parsed = ActionPlanRequestSchema.parse(input);
 
   const offsiteChannels = buildOffsiteChannels(
+    parsed.myBrandName,
+    parsed.language,
+    parsed.citationProbe,
+  );
+  const nonSocialVenues = buildNonSocialVenues(
     parsed.myBrandName,
     parsed.language,
     parsed.citationProbe,
@@ -1095,6 +1372,7 @@ export async function generateGeoActionPlan(
     modifySiteTasks,
     createContentTasks,
     offsiteChannels,
+    nonSocialVenues,
   });
 
   // Optional LLM copy refinement strictly grounded in deterministic plan facts (graceful fallback).
@@ -1119,6 +1397,12 @@ export async function generateGeoActionPlan(
             platform: c.platform,
             citationSharePercent: c.citationSharePercent,
           })),
+          topNonSocialVenues: nonSocialVenues.slice(0, 3).map((v) => ({
+            label: v.label,
+            domain: v.domain,
+            venueType: v.venueType,
+            citationSharePercent: v.citationSharePercent,
+          })),
         }),
         schema: LlmSummaryEnrichmentSchema,
         schemaName: "GeoActionPlanSummaryRefinement",
@@ -1140,6 +1424,7 @@ export async function generateGeoActionPlan(
     modifySiteTasks,
     createContentTasks,
     offsiteChannels,
+    nonSocialVenues,
     nextBestAction,
   });
 }

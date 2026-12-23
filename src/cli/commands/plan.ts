@@ -99,6 +99,26 @@ export function formatPlanPretty(plan: GeoActionPlan, colorEnabled: boolean): st
     lines.push(`      Format : ${ansi.dim(ch.formatHint)}`);
   }
 
+  const nonSocialVenues = plan.nonSocialVenues ?? [];
+  if (nonSocialVenues.length > 0) {
+    lines.push("");
+    lines.push(
+      ansi.bold(`High-Authority Non-Social Citation Venues (${nonSocialVenues.length} venue(s))`),
+    );
+    for (const venue of nonSocialVenues) {
+      const share =
+        venue.citationSharePercent !== undefined
+          ? ` (${venue.citationSharePercent.toFixed(1)}% cited share)`
+          : "";
+      lines.push(`  - ${ansi.bold(venue.label)} ${ansi.dim(`(${venue.domain})`)}${share}`);
+      lines.push(`      Reason   : ${ansi.dim(venue.reason)}`);
+      lines.push(`      Action   : ${venue.recommendedAction}`);
+      if (venue.exampleUrls.length > 0) {
+        lines.push(`      Examples : ${ansi.cyan(venue.exampleUrls.join(", "))}`);
+      }
+    }
+  }
+
   return `${lines.join("\n")}\n`;
 }
 
@@ -162,6 +182,23 @@ export function formatPlanMarkdown(plan: GeoActionPlan): string {
     const share =
       ch.citationSharePercent !== undefined ? `${ch.citationSharePercent.toFixed(1)}%` : "Baseline";
     lines.push(`| \`${ch.platform}\` | ${share} | ${ch.contentAngle} | ${ch.formatHint} |`);
+  }
+
+  const nonSocialVenues = plan.nonSocialVenues ?? [];
+  if (nonSocialVenues.length > 0) {
+    lines.push("", "### High-Authority Non-Social Citation Venues", "");
+    for (const venue of nonSocialVenues) {
+      const share =
+        venue.citationSharePercent !== undefined
+          ? ` — ${venue.citationSharePercent.toFixed(1)}% cited share`
+          : "";
+      lines.push(`- **${venue.label}** (\`${venue.domain}\`)${share}`);
+      lines.push(`  - **Reason**: ${venue.reason}`);
+      lines.push(`  - **Recommended Action**: ${venue.recommendedAction}`);
+      if (venue.exampleUrls.length > 0) {
+        lines.push(`  - **Example URLs**: ${venue.exampleUrls.join(", ")}`);
+      }
+    }
   }
 
   return `${lines.join("\n").trimEnd()}\n`;

@@ -408,4 +408,142 @@ describe("Q3 Evidence-Driven GEO Action Plan Engine", () => {
     expect(() => GeoActionPlanSchema.parse(fallbackPlan)).not.toThrow();
     expect(fallbackPlan.executiveSummary).toContain("MyStartup");
   });
+
+  it("preserves non-social high-authority citation venues (G2, GitHub, 36kr) with accurate shares and EN/ZH actions while excluding official and social domains", async () => {
+    const nonSocialDominantProbe: CitationProbeReport = {
+      ...SAMPLE_CITATION_PROBE,
+      topCitedDomains: [
+        {
+          domain: "g2.com",
+          sourceType: "review_comparison",
+          count: 4,
+          exampleUrls: [
+            "https://www.g2.com/products/rivalpro/reviews",
+            "https://www.g2.com/compare/rivalpro-vs-mystartup",
+          ],
+        },
+        {
+          domain: "github.com",
+          sourceType: "github",
+          count: 3,
+          exampleUrls: ["https://github.com/rivalpro/rivalpro"],
+        },
+        {
+          domain: "36kr.com",
+          sourceType: "media_blog",
+          count: 2,
+          exampleUrls: ["https://36kr.com/p/29000123"],
+        },
+        {
+          domain: "reddit.com",
+          sourceType: "reddit",
+          count: 1,
+          exampleUrls: ["https://www.reddit.com/r/SaaS/99"],
+        },
+        {
+          // Social platform classified as media_blog must still map to offsiteChannels, NOT nonSocialVenues
+          domain: "bilibili.com",
+          sourceType: "media_blog",
+          count: 1,
+          exampleUrls: ["https://www.bilibili.com/video/BV1xx"],
+        },
+        {
+          domain: "mystartup.example.com",
+          sourceType: "official_my_brand",
+          count: 1,
+          exampleUrls: ["https://mystartup.example.com/"],
+        },
+        {
+          domain: "rivalpro.example.com",
+          sourceType: "official_competitor",
+          count: 2,
+          exampleUrls: ["https://rivalpro.example.com/pricing"],
+        },
+      ],
+    };
+    // Total citations = 4 + 3 + 2 + 1 + 1 + 1 + 2 = 14
+    // Non-social citations = 9 / 14 = 64.3% (g2: 28.6%, github: 21.4%, 36kr: 14.3%)
+
+    const enPlan = await generateGeoActionPlan({
+      myUrl: "https://mystartup.example.com/",
+      myBrandName: "MyStartup",
+      language: "en",
+      factAudit: SAMPLE_FACT_AUDIT,
+      citationProbe: nonSocialDominantProbe,
+    });
+
+    expect(() => GeoActionPlanSchema.parse(enPlan)).not.toThrow();
+    expect(enPlan.nonSocialVenues).toHaveLength(3);
+    expect(enPlan.nonSocialVenues.map((v) => v.domain)).toEqual([
+      "g2.com",
+      "github.com",
+      "36kr.com",
+    ]);
+
+    const g2 = enPlan.nonSocialVenues[0];
+    const github = enPlan.nonSocialVenues[1];
+    const kr36 = enPlan.nonSocialVenues[2];
+
+    expect(g2?.venueType).toBe("review_comparison");
+    expect(g2?.label).toBe("G2 (Review & Comparison)");
+    expect(g2?.citationSharePercent).toBe(28.6);
+    expect(g2?.exampleUrls).toEqual([
+      "https://www.g2.com/products/rivalpro/reviews",
+      "https://www.g2.com/compare/rivalpro-vs-mystartup",
+    ]);
+    expect(g2?.recommendedAction).toMatch(/claim|listing|pricing|reviews/i);
+
+    expect(github?.venueType).toBe("github");
+    expect(github?.label).toBe("GitHub");
+    expect(github?.citationSharePercent).toBe(21.4);
+    expect(github?.exampleUrls).toEqual(["https://github.com/rivalpro/rivalpro"]);
+    expect(github?.recommendedAction).toMatch(/README|benchmark|examples/i);
+
+    expect(kr36?.venueType).toBe("media_blog");
+    expect(kr36?.label).toBe("36kr (Tech Media)");
+    expect(kr36?.citationSharePercent).toBe(14.3);
+    expect(kr36?.exampleUrls).toEqual(["https://36kr.com/p/29000123"]);
+    expect(kr36?.recommendedAction).toMatch(/teardown|benchmark|case study/i);
+
+    // Strictly excludes official_my_brand, official_competitor, and social platforms (reddit, bilibili)
+    const venueDomains = new Set(enPlan.nonSocialVenues.map((v) => v.domain));
+    expect(venueDomains.has("mystartup.example.com")).toBe(false);
+    expect(venueDomains.has("rivalpro.example.com")).toBe(false);
+    expect(venueDomains.has("reddit.com")).toBe(false);
+    expect(venueDomains.has("bilibili.com")).toBe(false);
+    expect(enPlan.offsiteChannels.some((c) => c.platform === "bilibili")).toBe(true);
+
+    // High non-social share is surfaced in executiveSummary & nextBestAction
+    expect(enPlan.executiveSummary).toContain("G2 (Review & Comparison)");
+    expect(enPlan.executiveSummary).toContain("GitHub");
+    expect(enPlan.nextBestAction).toContain("G2 (Review & Comparison)");
+
+    // Chinese localization produces concrete ZH reasons and recommendedActions
+    const zhPlan = await generateGeoActionPlan({
+      myUrl: "https://mystartup.example.com/",
+      myBrandName: "星图智引",
+      language: "zh",
+      citationProbe: nonSocialDominantProbe,
+    });
+    expect(() => GeoActionPlanSchema.parse(zhPlan)).not.toThrow();
+    expect(zhPlan.nonSocialVenues).toHaveLength(3);
+    expect(zhPlan.nonSocialVenues[0]?.recommendedAction).toContain("认领");
+    expect(zhPlan.nonSocialVenues[1]?.recommendedAction).toContain("README");
+    expect(zhPlan.nonSocialVenues[2]?.recommendedAction).toContain("案例");
+    expect(zhPlan.executiveSummary).toContain("非社媒");
+    expect(zhPlan.nextBestAction).toContain("G2");
+
+    // Backward compatibility: older stored GeoActionPlan payloads without nonSocialVenues default to []
+    const legacyParsed = GeoActionPlanSchema.parse({
+      generatedAt: "2026-05-01T00:00:00.000Z",
+      myBrandName: "LegacyBrand",
+      myUrl: "https://legacy.example.com/",
+      executiveSummary: "Legacy plan summary.",
+      modifySiteTasks: [],
+      createContentTasks: [],
+      offsiteChannels: [],
+      nextBestAction: "Publish /ai-info.md.",
+    });
+    expect(legacyParsed.nonSocialVenues).toEqual([]);
+  });
 });

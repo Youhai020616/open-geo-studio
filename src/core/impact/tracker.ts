@@ -770,6 +770,23 @@ function buildQ3Bullets(actionPlan: GeoActionPlan | null | undefined, isZh: bool
     );
   }
 
+  const nonSocialVenues = actionPlan.nonSocialVenues ?? [];
+  if (nonSocialVenues.length > 0) {
+    const topVenues = nonSocialVenues
+      .slice(0, 4)
+      .map((v) =>
+        v.citationSharePercent !== undefined
+          ? `${v.label} [${v.domain}] (${roundTo(v.citationSharePercent, 1)}% — ${v.recommendedAction})`
+          : `${v.label} [${v.domain}] (${v.recommendedAction})`,
+      )
+      .join("; ");
+    bullets.push(
+      isZh
+        ? `高权重非社媒引用阵地（评测/开源/媒体）：${topVenues}。`
+        : `High-authority non-social citation venues: ${topVenues}.`,
+    );
+  }
+
   if (bullets.length === 0) {
     bullets.push(actionPlan.executiveSummary);
   }

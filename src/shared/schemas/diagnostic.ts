@@ -293,6 +293,26 @@ export const RecommendedChannelSchema = z.object({
 });
 export type RecommendedChannel = z.infer<typeof RecommendedChannelSchema>;
 
+export const NON_SOCIAL_VENUE_TYPES = [
+  "github",
+  "review_comparison",
+  "media_blog",
+  "other",
+] as const;
+export const NonSocialVenueTypeSchema = z.enum(NON_SOCIAL_VENUE_TYPES);
+export type NonSocialVenueType = z.infer<typeof NonSocialVenueTypeSchema>;
+
+export const NonSocialVenueSchema = z.object({
+  venueType: NonSocialVenueTypeSchema,
+  domain: z.string().min(1),
+  label: z.string().min(1),
+  citationSharePercent: z.number().min(0).max(100).optional(),
+  exampleUrls: z.array(z.string().min(1)).default([]),
+  reason: z.string().min(1),
+  recommendedAction: z.string().min(1),
+});
+export type NonSocialVenue = z.infer<typeof NonSocialVenueSchema>;
+
 export const GeoActionPlanSchema = z.object({
   generatedAt: z.string(),
   myBrandName: z.string().min(1),
@@ -301,6 +321,7 @@ export const GeoActionPlanSchema = z.object({
   modifySiteTasks: z.array(ActionPlanTaskSchema),
   createContentTasks: z.array(ActionPlanTaskSchema),
   offsiteChannels: z.array(RecommendedChannelSchema),
+  nonSocialVenues: z.array(NonSocialVenueSchema).default([]),
   nextBestAction: z.string(),
   historyId: z.string().optional(),
 });

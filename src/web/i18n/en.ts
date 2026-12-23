@@ -558,6 +558,12 @@ export const en = {
     planCitationShare: "{percent}% citation share",
     planContentAngle: "Recommended Angle",
     planFormatHint: "Format Hint",
+    planSocialChannelsTitle: "Social Channels (22-Platform Matrix)",
+    planNonSocialTitle: "High-Authority Non-Social Venues (G2 / GitHub / Media)",
+    planNonSocialSubtitle:
+      "Observed in your AI citation probe — high-authority third-party venues outside the 22 social publishing platforms.",
+    planVenueAction: "Recommended Action",
+    planVenueExamples: "Cited Example URLs",
     planEmptyHint:
       "Run at least one Q1 or Q2 diagnostic (or enter your Brand Name & URL above), then click Build Action Plan from Evidence.",
     planNeedUrlBrand: "Please enter your Website URL and Brand Name above first.",

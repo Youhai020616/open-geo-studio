@@ -5,7 +5,9 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  ExternalLink,
   FilePlus2,
+  Globe,
   ListChecks,
   Loader2,
   Megaphone,
@@ -21,6 +23,8 @@ import {
   type ContentLanguage,
   type GeoActionPlan,
   getPlatformRule,
+  type NonSocialVenue,
+  type NonSocialVenueType,
   type PlatformId,
   type RecommendedChannel,
   type VerifiableFactAudit,
@@ -28,6 +32,7 @@ import {
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { ApiError, api, copyTextToClipboard } from "../../lib/api.js";
 import { cn } from "../../lib/cn.js";
+import { isExternalHttpUrl, safeUrlTransform } from "../../lib/markdown.js";
 
 export interface ActionPlanDraftHandoff {
   topic?: string;
@@ -66,6 +71,38 @@ function priorityBadgeClass(priority: ActionTaskPriority): string {
       return "bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30";
     case "P2":
       return "bg-slate-100 text-slate-700 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700";
+  }
+}
+
+function venueTypeBadgeClass(venueType: NonSocialVenueType): string {
+  switch (venueType) {
+    case "github":
+      return "bg-slate-100 text-slate-800 ring-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700";
+    case "review_comparison":
+      return "bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30";
+    case "media_blog":
+      return "bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/30";
+    case "other":
+      return "bg-primary-50 text-primary-700 ring-primary-200 dark:bg-primary-500/15 dark:text-primary-300 dark:ring-primary-500/30";
+  }
+}
+
+function venueTypeKey(
+  venueType: NonSocialVenueType,
+):
+  | "intelligence.src_github"
+  | "intelligence.src_review_comparison"
+  | "intelligence.src_media_blog"
+  | "intelligence.src_other" {
+  switch (venueType) {
+    case "github":
+      return "intelligence.src_github";
+    case "review_comparison":
+      return "intelligence.src_review_comparison";
+    case "media_blog":
+      return "intelligence.src_media_blog";
+    case "other":
+      return "intelligence.src_other";
   }
 }
 
@@ -365,7 +402,7 @@ export function ActionPlanSection({
               <Megaphone className="h-3.5 w-3.5" />
               <span>{t("intelligence.planTabOffsite")}</span>
               <span className="rounded-full bg-white/20 px-1.5 py-0.2 font-mono text-[10px]">
-                {actionPlan.offsiteChannels.length}
+                {actionPlan.offsiteChannels.length + (actionPlan.nonSocialVenues?.length ?? 0)}
               </span>
             </button>
           </div>
@@ -542,73 +579,194 @@ export function ActionPlanSection({
 
           {/* Panel 3: Where to Publish Off-Site */}
           {activeBucket === "offsite" && (
-            <div className="grid gap-4 md:grid-cols-2">
-              {actionPlan.offsiteChannels.map((channel: RecommendedChannel, idx: number) => (
-                <div
-                  key={`${channel.platform}:${channel.contentAngle}`}
-                  className="flex flex-col justify-between space-y-3 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
-                >
-                  <div className="space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-slate-900 font-mono text-[11px] font-bold text-white dark:bg-primary-600">
-                          #{idx + 1}
-                        </span>
-                        <span className="text-sm font-semibold text-slate-900 dark:text-white">
-                          {formatPlatformLabel(channel.platform)}
-                        </span>
+            <div className="space-y-6">
+              <div className="space-y-3">
+                {(actionPlan.nonSocialVenues?.length ?? 0) > 0 && (
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                      <Megaphone className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" />
+                      <span>{t("intelligence.planSocialChannelsTitle")}</span>
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                        {actionPlan.offsiteChannels.length}
+                      </span>
+                    </h3>
+                  </div>
+                )}
+
+                <div className="grid gap-4 md:grid-cols-2">
+                  {actionPlan.offsiteChannels.map((channel: RecommendedChannel, idx: number) => (
+                    <div
+                      key={`${channel.platform}:${channel.contentAngle}`}
+                      className="flex flex-col justify-between space-y-3 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
+                    >
+                      <div className="space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-slate-900 font-mono text-[11px] font-bold text-white dark:bg-primary-600">
+                              #{idx + 1}
+                            </span>
+                            <span className="text-sm font-semibold text-slate-900 dark:text-white">
+                              {formatPlatformLabel(channel.platform)}
+                            </span>
+                          </div>
+
+                          {typeof channel.citationSharePercent === "number" && (
+                            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30">
+                              {t("intelligence.planCitationShare", {
+                                percent: Math.round(channel.citationSharePercent),
+                              })}
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                          {channel.reason}
+                        </p>
+
+                        <div className="space-y-1.5 rounded-xl bg-slate-50 p-3 text-xs dark:bg-slate-800/60">
+                          <div>
+                            <span className="font-semibold text-slate-800 dark:text-slate-200">
+                              {t("intelligence.planContentAngle")}:{" "}
+                            </span>
+                            <span className="text-slate-600 dark:text-slate-300">
+                              {channel.contentAngle}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="font-semibold text-slate-800 dark:text-slate-200">
+                              {t("intelligence.planFormatHint")}:{" "}
+                            </span>
+                            <span className="text-slate-600 dark:text-slate-300">
+                              {channel.formatHint}
+                            </span>
+                          </div>
+                        </div>
                       </div>
 
-                      {typeof channel.citationSharePercent === "number" && (
-                        <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30">
-                          {t("intelligence.planCitationShare", {
-                            percent: Math.round(channel.citationSharePercent),
-                          })}
-                        </span>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onDraftInWriter({
+                            targetPlatforms: [channel.platform],
+                            specialRequirements: `${channel.contentAngle}\nFormat: ${channel.formatHint}`,
+                            initialStep: 3,
+                            sourceTitle: `${formatPlatformLabel(channel.platform)} · ${channel.contentAngle}`,
+                          })
+                        }
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-primary-200 bg-primary-50/70 px-4 py-2 text-xs font-semibold text-primary-700 transition-colors hover:bg-primary-100 dark:border-primary-500/30 dark:bg-primary-500/15 dark:text-primary-300 dark:hover:bg-primary-500/25"
+                      >
+                        <span>{t("intelligence.planRepurposeInWriter")}</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
                     </div>
+                  ))}
+                </div>
+              </div>
 
-                    <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                      {channel.reason}
+              {(actionPlan.nonSocialVenues?.length ?? 0) > 0 && (
+                <div className="space-y-3 border-t border-slate-200/80 pt-5 dark:border-slate-800">
+                  <div>
+                    <h3 className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-700 dark:text-slate-200">
+                      <Globe className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>{t("intelligence.planNonSocialTitle")}</span>
+                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30">
+                        {actionPlan.nonSocialVenues.length}
+                      </span>
+                    </h3>
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      {t("intelligence.planNonSocialSubtitle")}
                     </p>
-
-                    <div className="space-y-1.5 rounded-xl bg-slate-50 p-3 text-xs dark:bg-slate-800/60">
-                      <div>
-                        <span className="font-semibold text-slate-800 dark:text-slate-200">
-                          {t("intelligence.planContentAngle")}:{" "}
-                        </span>
-                        <span className="text-slate-600 dark:text-slate-300">
-                          {channel.contentAngle}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="font-semibold text-slate-800 dark:text-slate-200">
-                          {t("intelligence.planFormatHint")}:{" "}
-                        </span>
-                        <span className="text-slate-600 dark:text-slate-300">
-                          {channel.formatHint}
-                        </span>
-                      </div>
-                    </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onDraftInWriter({
-                        targetPlatforms: [channel.platform],
-                        specialRequirements: `${channel.contentAngle}\nFormat: ${channel.formatHint}`,
-                        initialStep: 3,
-                        sourceTitle: `${formatPlatformLabel(channel.platform)} · ${channel.contentAngle}`,
-                      })
-                    }
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-primary-200 bg-primary-50/70 px-4 py-2 text-xs font-semibold text-primary-700 transition-colors hover:bg-primary-100 dark:border-primary-500/30 dark:bg-primary-500/15 dark:text-primary-300 dark:hover:bg-primary-500/25"
-                  >
-                    <span>{t("intelligence.planRepurposeInWriter")}</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    {(actionPlan.nonSocialVenues ?? []).map((venue: NonSocialVenue) => {
+                      const safeLinks = Array.from(
+                        new Set(
+                          (venue.exampleUrls ?? [])
+                            .map((rawUrl) => {
+                              const href = safeUrlTransform(rawUrl);
+                              return href && isExternalHttpUrl(href) ? href : null;
+                            })
+                            .filter((href): href is string => href !== null),
+                        ),
+                      );
+
+                      return (
+                        <div
+                          key={`${venue.venueType}:${venue.domain}`}
+                          className="flex flex-col justify-between space-y-3 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
+                        >
+                          <div className="space-y-2.5">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span
+                                    className={cn(
+                                      "rounded-md px-2 py-0.5 text-[10px] font-semibold ring-1",
+                                      venueTypeBadgeClass(venue.venueType),
+                                    )}
+                                  >
+                                    {t(venueTypeKey(venue.venueType))}
+                                  </span>
+                                  <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
+                                    {venue.label}
+                                  </h4>
+                                </div>
+                                <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                                  {venue.domain}
+                                </div>
+                              </div>
+
+                              {typeof venue.citationSharePercent === "number" && (
+                                <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30">
+                                  {t("intelligence.planCitationShare", {
+                                    percent: Number(venue.citationSharePercent.toFixed(1)),
+                                  })}
+                                </span>
+                              )}
+                            </div>
+
+                            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                              {venue.reason}
+                            </p>
+
+                            <div className="rounded-xl bg-slate-50 p-3 text-xs dark:bg-slate-800/60">
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                {t("intelligence.planVenueAction")}:{" "}
+                              </span>
+                              <span className="text-slate-600 dark:text-slate-300">
+                                {venue.recommendedAction}
+                              </span>
+                            </div>
+                          </div>
+
+                          {safeLinks.length > 0 && (
+                            <div className="space-y-1.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                                {t("intelligence.planVenueExamples")}
+                              </div>
+                              <div className="flex flex-col gap-1">
+                                {safeLinks.map((href) => (
+                                  <a
+                                    key={href}
+                                    href={href}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-primary-600 hover:text-primary-700 hover:underline dark:text-primary-400 dark:hover:text-primary-300"
+                                  >
+                                    <ExternalLink className="h-3 w-3 shrink-0" />
+                                    <span className="truncate">{href}</span>
+                                  </a>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-              ))}
+              )}
             </div>
           )}
         </div>

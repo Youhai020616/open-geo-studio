@@ -541,6 +541,12 @@ export const zh: TranslationDictionary = {
     planCitationShare: "占 AI 引用 {percent}%",
     planContentAngle: "建议内容切入点",
     planFormatHint: "平台格式提示",
+    planSocialChannelsTitle: "社媒分发渠道（22 平台矩阵）",
+    planNonSocialTitle: "高权重非社媒引用阵地（G2 / GitHub / 权威媒体）",
+    planNonSocialSubtitle:
+      "来自实时 AI 引用探测观测 —— 位于 22 个社媒发布平台之外的高权威第三方引用站点。",
+    planVenueAction: "建议执行动作",
+    planVenueExamples: "AI 引用示例链接",
     planEmptyHint:
       "运行至少一项 Q1 或 Q2 诊断（或填写品牌名与官网 URL），点击「基于当前证据生成行动计划」即可获得可执行清单。",
     planNeedUrlBrand: "请先在上方填写官网 URL 与品牌名称。",

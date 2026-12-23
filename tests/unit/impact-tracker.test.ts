@@ -615,6 +615,26 @@ describe("buildExecutiveBrief", () => {
           formatHint: "Long-form markdown table",
         },
       ],
+      nonSocialVenues: [
+        {
+          venueType: "review_comparison",
+          domain: "g2.com",
+          label: "G2 (Review & Comparison)",
+          citationSharePercent: 30,
+          exampleUrls: ["https://www.g2.com/products/rivalgeo/reviews"],
+          reason: "Observed in AI citation probe: G2 accounted for 30% of cited sources.",
+          recommendedAction: "Claim and update OpenGEO Studio listing with verified pricing.",
+        },
+        {
+          venueType: "github",
+          domain: "github.com",
+          label: "GitHub",
+          citationSharePercent: 20,
+          exampleUrls: ["https://github.com/opengeo/studio"],
+          reason: "Observed in AI citation probe: GitHub accounted for 20% of cited sources.",
+          recommendedAction: "Publish README benchmarks and runnable examples.",
+        },
+      ],
       nextBestAction: "Publish /ai-info.md and ship the Zhihu comparison article.",
     };
 
@@ -666,9 +686,16 @@ describe("buildExecutiveBrief", () => {
     expect(enBrief.q1WhyCompetitorsWin.some((s) => s.includes("RivalGEO"))).toBe(true);
     expect(enBrief.q2MissingVerifiableInfo.some((s) => s.includes("55/100"))).toBe(true);
     expect(enBrief.q3ActionPlanSummary.some((s) => s.includes("/ai-info.md"))).toBe(true);
+    expect(
+      enBrief.q3ActionPlanSummary.some(
+        (s) => s.includes("G2 (Review & Comparison)") && s.includes("GitHub"),
+      ),
+    ).toBe(true);
     expect(enBrief.q4CommercialValueSummary.some((s) => s.includes("$6,000"))).toBe(true);
     expect(enBrief.q4CommercialValueSummary.some((s) => s.includes("improved by 2"))).toBe(true);
     expect(enBrief.markdownReport).toContain("## 1. Why Did AI Recommend Competitors?");
+    expect(enBrief.markdownReport).toContain("High-authority non-social citation venues:");
+    expect(enBrief.markdownReport).toContain("G2 (Review & Comparison) [g2.com]");
     expect(enBrief.markdownReport).toContain(
       "## 4. How Much Real Commercial Value Did It Generate?",
     );
@@ -688,6 +715,9 @@ describe("buildExecutiveBrief", () => {
     expect(() => ExecutiveBriefSchema.parse(zhBrief)).not.toThrow();
     expect(zhBrief.markdownReport).toContain("# GEO 高管一页纸简报");
     expect(zhBrief.markdownReport).toContain("## 1. 为什么 AI 推荐了竞品？");
+    expect(zhBrief.markdownReport).toContain("高权重非社媒引用阵地");
+    expect(zhBrief.markdownReport).toContain("G2 (Review & Comparison) [g2.com]");
+    expect(zhBrief.q3ActionPlanSummary.some((s) => s.includes("GitHub [github.com]"))).toBe(true);
     expect(zhBrief.markdownReport).toContain("## 4. 实际产生了多少商业价值？");
     expect(zhBrief.q4CommercialValueSummary.some((s) => s.includes("实测数据"))).toBe(true);
   });

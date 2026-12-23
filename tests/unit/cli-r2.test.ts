@@ -6,6 +6,7 @@ import { Readable } from "node:stream";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type CliDeps, runCli } from "../../src/cli/index.js";
+import { generateGeoActionPlan } from "../../src/core/engine/action-plan.js";
 import type { LlmClient } from "../../src/core/providers/llm/interface.js";
 import type {
   CitationProbeReport,
@@ -589,6 +590,8 @@ describe("OpenGEO Studio CLI (R2 Diagnostics & Impact)", () => {
       expect(plan.modifySiteTasks.length).toBeGreaterThan(0);
       expect(plan.createContentTasks.length).toBeGreaterThan(0);
       expect(plan.offsiteChannels.length).toBeGreaterThan(0);
+      expect(plan.nonSocialVenues).toEqual([]);
+      expect(prettyRes.stdout).not.toContain("High-Authority Non-Social Citation Venues");
 
       const mdRes = await invokeCli(
         ["plan", "https://acme.dev", "--brand", "Acme Cloud", "--format", "md"],
@@ -599,6 +602,132 @@ describe("OpenGEO Studio CLI (R2 Diagnostics & Impact)", () => {
       expect(mdRes.stdout).toContain("## 1. Modify Site");
       expect(mdRes.stdout).toContain("## 2. Create Content");
       expect(mdRes.stdout).toContain("## 3. Off-Site Channels");
+      expect(mdRes.stdout).not.toContain("High-Authority Non-Social Citation Venues");
+    });
+
+    it("renders High-Authority Non-Social Citation Venues in pretty, md, and json formats when citationProbe includes G2, GitHub, and media domains", async () => {
+      const sampleAudit = createSampleFactAudit();
+      const mockFacts = vi.fn().mockResolvedValue(sampleAudit);
+
+      const citationProbe: CitationProbeReport = {
+        auditedAt: "2026-12-23T07:05:00.000Z",
+        probeMode: "web_search",
+        provider: "google",
+        model: "gemini-2.5-flash",
+        myBrand: { name: "Acme Cloud", domain: "acme.dev" },
+        competitors: [{ name: "RivalHQ", domain: "rival.io" }],
+        totalQueries: 2,
+        myMentionCount: 0,
+        myMentionRate: 0,
+        myAvgRank: null,
+        shareOfVoice: [
+          { brand: "RivalHQ", isMyBrand: false, mentions: 2, mentionRate: 100, avgRank: 1 },
+          { brand: "Acme Cloud", isMyBrand: true, mentions: 0, mentionRate: 0, avgRank: null },
+        ],
+        topCitedDomains: [
+          {
+            domain: "www.g2.com",
+            sourceType: "review_comparison",
+            count: 3,
+            exampleUrls: [
+              "https://www.g2.com/products/rivalhq/reviews",
+              "https://www.g2.com/categories/geo-tools",
+            ],
+          },
+          {
+            domain: "github.com",
+            sourceType: "github",
+            count: 2,
+            exampleUrls: ["https://github.com/rivalhq/geo-benchmarks"],
+          },
+          {
+            domain: "reddit.com",
+            sourceType: "reddit",
+            count: 2,
+            exampleUrls: ["https://www.reddit.com/r/SaaS/comments/abc/geo"],
+          },
+          {
+            domain: "techcrunch.com",
+            sourceType: "media_blog",
+            count: 1,
+            exampleUrls: ["https://techcrunch.com/2026/12/01/ai-search-geo-tools/"],
+          },
+        ],
+        competitorReasons: ["RivalHQ has verified G2 reviews and public GitHub benchmarks."],
+        queryResults: [],
+      };
+
+      const planWithProbe = await generateGeoActionPlan({
+        myUrl: "https://acme.dev/",
+        myBrandName: "Acme Cloud",
+        language: "en",
+        factAudit: sampleAudit,
+        citationProbe,
+      });
+
+      const mockPlan = vi.fn().mockResolvedValue(planWithProbe);
+
+      const prettyRes = await invokeCli(
+        ["plan", "https://acme.dev", "--brand", "Acme Cloud", "--format", "pretty"],
+        {
+          auditVerifiableFacts: mockFacts,
+          generateGeoActionPlan: mockPlan,
+        },
+      );
+      expect(prettyRes.exitCode).toBe(0);
+      expect(prettyRes.stdout).toContain("High-Authority Non-Social Citation Venues (3 venue(s))");
+      expect(prettyRes.stdout).toContain("G2 (Review & Comparison)");
+      expect(prettyRes.stdout).toContain("(g2.com) (37.5% cited share)");
+      expect(prettyRes.stdout).toContain("https://www.g2.com/products/rivalhq/reviews");
+      expect(prettyRes.stdout).toContain("GitHub (github.com) (25.0% cited share)");
+      expect(prettyRes.stdout).toContain("https://github.com/rivalhq/geo-benchmarks");
+      expect(prettyRes.stdout).toContain(
+        "TechCrunch (Tech Media) (techcrunch.com) (12.5% cited share)",
+      );
+      expect(prettyRes.stdout).toContain("https://techcrunch.com/2026/12/01/ai-search-geo-tools/");
+
+      const mdRes = await invokeCli(
+        ["plan", "https://acme.dev", "--brand", "Acme Cloud", "--format", "md"],
+        {
+          auditVerifiableFacts: mockFacts,
+          generateGeoActionPlan: mockPlan,
+        },
+      );
+      expect(mdRes.exitCode).toBe(0);
+      expect(mdRes.stdout).toContain("### High-Authority Non-Social Citation Venues");
+      expect(mdRes.stdout).toContain(
+        "- **G2 (Review & Comparison)** (`g2.com`) — 37.5% cited share",
+      );
+      expect(mdRes.stdout).toContain("- **GitHub** (`github.com`) — 25.0% cited share");
+      expect(mdRes.stdout).toContain(
+        "- **TechCrunch (Tech Media)** (`techcrunch.com`) — 12.5% cited share",
+      );
+      expect(mdRes.stdout).toContain("  - **Reason**:");
+      expect(mdRes.stdout).toContain("  - **Recommended Action**:");
+      expect(mdRes.stdout).toContain("  - **Example URLs**:");
+      expect(mdRes.stdout).toContain("https://www.g2.com/products/rivalhq/reviews");
+      expect(mdRes.stdout).toContain("https://github.com/rivalhq/geo-benchmarks");
+      expect(mdRes.stdout).toContain("https://techcrunch.com/2026/12/01/ai-search-geo-tools/");
+
+      const jsonRes = await invokeCli(
+        ["plan", "https://acme.dev", "--brand", "Acme Cloud", "--format", "json"],
+        {
+          auditVerifiableFacts: mockFacts,
+          generateGeoActionPlan: mockPlan,
+        },
+      );
+      expect(jsonRes.exitCode).toBe(0);
+      const parsed = JSON.parse(jsonRes.stdout) as GeoActionPlan;
+      expect(parsed.nonSocialVenues).toHaveLength(3);
+      expect(parsed.nonSocialVenues.map((v) => v.domain)).toEqual([
+        "g2.com",
+        "github.com",
+        "techcrunch.com",
+      ]);
+      expect(parsed.nonSocialVenues[0]?.citationSharePercent).toBe(37.5);
+      expect(parsed.nonSocialVenues[1]?.citationSharePercent).toBe(25);
+      expect(parsed.nonSocialVenues[2]?.citationSharePercent).toBe(12.5);
+      expect(parsed.offsiteChannels.some((c) => c.platform === "reddit")).toBe(true);
     });
   });
 

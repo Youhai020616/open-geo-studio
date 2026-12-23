@@ -406,4 +406,155 @@ describe("Q2 Verifiable Fact Auditor & anti-hallucination ai-info.md generator",
     expect(byCat.get("boundaries_scope")?.status).toBe("present");
     expect(byCat.get("freshness_provenance")?.status).toBe("present");
   });
+
+  it("extracts safe registrable roots and allows trusted docs.<root> subdomains while rejecting spoofed/external/untrusted hosts", async () => {
+    const { getRegistrableRoot, isAllowedFirstPartyUrl } = await import(
+      "../../src/core/audit/fact-auditor.js"
+    );
+
+    expect(getRegistrableRoot("www.acme.io")).toBe("acme.io");
+    expect(getRegistrableRoot("docs.acme.co.uk")).toBe("acme.co.uk");
+    expect(getRegistrableRoot("developers.acme.com.cn")).toBe("acme.com.cn");
+    expect(getRegistrableRoot("127.0.0.1")).toBeNull();
+    expect(getRegistrableRoot("[::1]")).toBeNull();
+    expect(getRegistrableRoot("localhost")).toBeNull();
+    expect(getRegistrableRoot("intranet")).toBeNull();
+    expect(getRegistrableRoot("co.uk")).toBeNull();
+
+    const mainUrl = new URL("https://www.acme.io/");
+    expect(isAllowedFirstPartyUrl(new URL("https://www.acme.io/pricing"), mainUrl)).toBe(true);
+    expect(isAllowedFirstPartyUrl(new URL("https://docs.acme.io/specs"), mainUrl)).toBe(true);
+    expect(isAllowedFirstPartyUrl(new URL("https://help.acme.io/faq"), mainUrl)).toBe(true);
+    expect(isAllowedFirstPartyUrl(new URL("https://developers.acme.io/api"), mainUrl)).toBe(true);
+    expect(isAllowedFirstPartyUrl(new URL("https://acme.io.evil.com/docs"), mainUrl)).toBe(false);
+    expect(isAllowedFirstPartyUrl(new URL("https://docs.otherbrand.com/"), mainUrl)).toBe(false);
+    expect(isAllowedFirstPartyUrl(new URL("https://random.acme.io/promo"), mainUrl)).toBe(false);
+    expect(isAllowedFirstPartyUrl(new URL("http://docs.acme.io/specs"), mainUrl)).toBe(false);
+    expect(isAllowedFirstPartyUrl(new URL("https://sub.docs.acme.io/specs"), mainUrl)).toBe(false);
+    // Multi-tenant hosting platforms must not allow cross-tenant pivoting.
+    expect(
+      isAllowedFirstPartyUrl(
+        new URL("https://docs.github.io/"),
+        new URL("https://mybrand.github.io/"),
+      ),
+    ).toBe(false);
+  });
+
+  it("scans linked https://docs.acme.io/specs from https://www.acme.io and marks specs_limits present while rejecting spoofed/untrusted domains", async () => {
+    const homeHtml = `<!doctype html>
+    <html lang="en">
+      <head><title>Acme Cloud</title></head>
+      <body>
+        <nav>
+          <a href="/pricing">Pricing</a>
+          <a href="https://docs.acme.io/specs">Technical Specs</a>
+          <a href="https://acme.io.evil.com/docs">Spoofed Docs</a>
+          <a href="https://docs.otherbrand.com/">Other Brand Docs</a>
+          <a href="https://random.acme.io/promo">Untrusted Subdomain</a>
+          <a href="/compare">Compare</a>
+        </nav>
+        <main>
+          <h1>Acme Cloud</h1>
+          <p>Modern workflow automation for SaaS engineering teams.</p>
+        </main>
+      </body>
+    </html>`;
+
+    const docsSpecsHtml = `<!doctype html>
+    <html lang="en">
+      <head><title>Acme Cloud Specifications</title></head>
+      <body>
+        <main>
+          <h1>Technical Specifications & Rate Limits</h1>
+          <p>Acme Cloud v3.2.0 supports Node.js >=22, Python >=3.11, REST API v2, Docker, and PostgreSQL with SOC 2 Type II compliance.</p>
+          <p>Rate limit: up to 1,000 req/s per workspace, maximum 50 MB payload per request, and up to 256 concurrent workers.</p>
+          <table>
+            <thead><tr><th>Capability</th><th>Limit / Version</th></tr></thead>
+            <tbody>
+              <tr><td>API Rate Limit</td><td>1,000 req/s</td></tr>
+              <tr><td>Max Payload Storage</td><td>50 MB</td></tr>
+            </tbody>
+          </table>
+        </main>
+      </body>
+    </html>`;
+
+    const { fetcher, requestedUrls } = makeFixtureFetcher({
+      "https://www.acme.io/": { status: 200, text: homeHtml },
+      "https://docs.acme.io/specs": { status: 200, text: docsSpecsHtml },
+      "https://www.acme.io/compare": {
+        status: 200,
+        finalUrl: "https://acme.io.evil.com/docs",
+        text: "<html><body><p>$19/mo spoofed redirect content</p></body></html>",
+      },
+      "https://acme.io.evil.com/docs": {
+        status: 200,
+        text: "<html><body><p>Spoofed domain must never be fetched</p></body></html>",
+      },
+      "https://docs.otherbrand.com/": {
+        status: 200,
+        text: "<html><body><p>Other brand docs must never be fetched</p></body></html>",
+      },
+      "https://random.acme.io/promo": {
+        status: 200,
+        text: "<html><body><p>Untrusted subdomain must never be fetched</p></body></html>",
+      },
+    });
+
+    const report = await auditVerifiableFacts(
+      { url: "https://www.acme.io/", crawlSubpages: true, maxSubpages: 4 },
+      { fetcher },
+    );
+
+    expect(() => VerifiableFactAuditSchema.parse(report)).not.toThrow();
+    expect(report.scannedUrls).toContain("https://docs.acme.io/specs");
+    expect(report.categories.find((c) => c.category === "specs_limits")?.status).toBe("present");
+
+    // Spoofed/external/untrusted domains must NEVER be requested or absorbed post-redirect.
+    expect(requestedUrls).not.toContain("https://acme.io.evil.com/docs");
+    expect(requestedUrls).not.toContain("https://docs.otherbrand.com/");
+    expect(requestedUrls).not.toContain("https://random.acme.io/promo");
+    expect(report.scannedUrls).not.toContain("https://acme.io.evil.com/docs");
+    expect(report.categories.find((c) => c.category === "pricing_numbers")?.status).toBe("missing");
+  });
+
+  it("probes https://docs.acme.io/ as a low-priority fallback when unlinked from the homepage", async () => {
+    const unlinkedHomeHtml = `<!doctype html>
+    <html lang="en">
+      <head><title>Acme Platform</title></head>
+      <body>
+        <main>
+          <h1>Acme Platform</h1>
+          <p>Developer infrastructure for fast API shipping.</p>
+        </main>
+      </body>
+    </html>`;
+
+    const docsRootHtml = `<!doctype html>
+    <html lang="en">
+      <head><title>Acme Docs</title></head>
+      <body>
+        <main>
+          <h1>Acme Technical Reference</h1>
+          <p>Acme v2.1.0 integrates with Node.js >=20, Python >=3.10, REST API v2, and Docker under MIT License.</p>
+          <p>Limits: up to 500 req/s, maximum 25 MB per batch, up to 100 concurrent jobs.</p>
+        </main>
+      </body>
+    </html>`;
+
+    const { fetcher, requestedUrls } = makeFixtureFetcher({
+      "https://www.acme.io/": { status: 200, text: unlinkedHomeHtml },
+      "https://docs.acme.io/": { status: 200, text: docsRootHtml },
+    });
+
+    const report = await auditVerifiableFacts(
+      { url: "https://www.acme.io/", crawlSubpages: true, maxSubpages: 4 },
+      { fetcher },
+    );
+
+    expect(() => VerifiableFactAuditSchema.parse(report)).not.toThrow();
+    expect(requestedUrls).toContain("https://docs.acme.io/");
+    expect(report.scannedUrls).toContain("https://docs.acme.io/");
+    expect(report.categories.find((c) => c.category === "specs_limits")?.status).toBe("present");
+  });
 });
