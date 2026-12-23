@@ -1,6 +1,15 @@
 import { z } from "zod";
 
-export const HISTORY_TYPES = ["geo_audit", "article", "repurpose", "visual_card"] as const;
+export const HISTORY_TYPES = [
+  "geo_audit",
+  "article",
+  "repurpose",
+  "visual_card",
+  "competitor_gap",
+  "fact_audit",
+  "action_plan",
+  "impact_snapshot",
+] as const;
 export const HistoryTypeSchema = z.enum(HISTORY_TYPES);
 export type HistoryType = z.infer<typeof HistoryTypeSchema>;
 

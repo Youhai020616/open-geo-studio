@@ -9,17 +9,25 @@ export interface LlmTokenUsage {
   totalTokens?: number;
 }
 
+export interface LlmGroundedSource {
+  url: string;
+  title?: string;
+}
+
 export interface LlmGenerateTextOptions {
   system: string;
   prompt: string;
   temperature?: number;
   maxOutputTokens?: number;
+  grounding?: boolean;
   signal?: AbortSignal;
 }
 
 export interface LlmGenerateTextResult {
   text: string;
   usage?: LlmTokenUsage;
+  sources?: LlmGroundedSource[];
+  usedWebSearch?: boolean;
 }
 
 export interface LlmGenerateObjectOptions<T> {

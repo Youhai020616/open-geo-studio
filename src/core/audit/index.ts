@@ -1,4 +1,16 @@
 export {
+  type CompareCompetitorsOptions,
+  compareCompetitors,
+} from "./competitor-diff.js";
+export {
+  type AuditVerifiableFactsOptions,
+  auditVerifiableFacts,
+  discoverSameOriginSubpages,
+  type GenerateAiInfoSheetInput,
+  generateAiInfoSheet,
+  type ScannedPageRecord,
+} from "./fact-auditor.js";
+export {
   type AuditUrlOptions,
   analyzeJsonLd,
   analyzeLlmsTxt,

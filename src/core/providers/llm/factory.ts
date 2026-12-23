@@ -1,13 +1,14 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
-import { generateObject, generateText, type LanguageModel, streamText } from "ai";
+import { generateObject, generateText, type LanguageModel, streamText, type ToolSet } from "ai";
 import { LlmRuntimeConfigSchema } from "../../../shared/index.js";
 import {
   type LlmClient,
   type LlmGenerateObjectOptions,
   type LlmGenerateTextOptions,
   type LlmGenerateTextResult,
+  type LlmGroundedSource,
   LlmProviderError,
   type LlmProviderId,
   type LlmRuntimeConfig,
@@ -193,6 +194,278 @@ export function extractJsonFromText(raw: string): unknown {
   throw new Error("Could not locate valid JSON payload in LLM output.");
 }
 
+const TRAILING_URL_PUNCT_RE = /[.,;:!?)\]}>"'`。，；：！？）】》]+$/;
+
+function normalizeExtractedUrl(raw: string): string | null {
+  const cleaned = raw.trim().replace(TRAILING_URL_PUNCT_RE, "");
+  if (!/^https?:\/\//i.test(cleaned)) {
+    return null;
+  }
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function addSource(map: Map<string, LlmGroundedSource>, rawUrl: unknown, rawTitle?: unknown): void {
+  if (typeof rawUrl !== "string") return;
+  const url = normalizeExtractedUrl(rawUrl);
+  if (!url) return;
+  const title =
+    typeof rawTitle === "string" && rawTitle.trim().length > 0 ? rawTitle.trim() : undefined;
+  const existing = map.get(url);
+  if (!existing) {
+    map.set(url, title ? { url, title } : { url });
+  } else if (!existing.title && title) {
+    map.set(url, { url, title });
+  }
+}
+
+/**
+ * Extracts deduplicated `http(s)` URLs from free-form text or Markdown links.
+ */
+export function extractInlineUrls(text: string): LlmGroundedSource[] {
+  const sources = new Map<string, LlmGroundedSource>();
+
+  // First capture Markdown links so link labels are preserved as titles.
+  const mdLinkRe = /\[([^\]\n]{1,160})\]\((https?:\/\/[^\s)<>]+)\)/gi;
+  for (const match of text.matchAll(mdLinkRe)) {
+    const label = match[1]?.trim();
+    const rawUrl = match[2];
+    if (rawUrl) {
+      addSource(sources, rawUrl, label);
+    }
+  }
+
+  // Then capture bare inline URLs.
+  const bareUrlRe = /https?:\/\/[^\s<>()"'`\u3000-\u303f\uff00-\uffef]+/gi;
+  for (const match of text.matchAll(bareUrlRe)) {
+    const rawUrl = match[0];
+    if (rawUrl) {
+      addSource(sources, rawUrl);
+    }
+  }
+
+  return Array.from(sources.values());
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function collectGoogleGroundingChunks(
+  groundingMetadata: unknown,
+  map: Map<string, LlmGroundedSource>,
+): void {
+  if (!isRecord(groundingMetadata)) return;
+  const chunks = groundingMetadata.groundingChunks;
+  if (!Array.isArray(chunks)) return;
+
+  for (const chunk of chunks) {
+    if (!isRecord(chunk)) continue;
+    if (isRecord(chunk.web)) {
+      addSource(map, chunk.web.uri, chunk.web.title);
+    }
+    if (isRecord(chunk.retrievedContext)) {
+      addSource(map, chunk.retrievedContext.uri, chunk.retrievedContext.title);
+    }
+    if (isRecord(chunk.maps)) {
+      addSource(map, chunk.maps.uri, chunk.maps.title);
+    }
+  }
+}
+
+function collectToolResultSources(
+  toolResults: readonly unknown[] | undefined,
+  map: Map<string, LlmGroundedSource>,
+): void {
+  if (!Array.isArray(toolResults)) return;
+
+  for (const entry of toolResults) {
+    if (!isRecord(entry)) continue;
+    const payload = entry.output ?? entry.result;
+
+    // Anthropic web_search_20250305 returns an array of web_search_result items.
+    if (Array.isArray(payload)) {
+      for (const item of payload) {
+        if (!isRecord(item)) continue;
+        addSource(map, item.url, item.title);
+      }
+      continue;
+    }
+
+    // OpenAI web_search tool result may carry `{ sources: [{ type: "url", url }] }`.
+    if (isRecord(payload) && Array.isArray(payload.sources)) {
+      for (const src of payload.sources) {
+        if (!isRecord(src)) continue;
+        addSource(map, src.url, src.title);
+      }
+    }
+  }
+}
+
+export interface RawGroundedGenerationLike {
+  text: string;
+  sources?: readonly unknown[];
+  providerMetadata?: unknown;
+  toolResults?: readonly unknown[];
+}
+
+/**
+ * Extracts real citation URLs from AI SDK `sources`, Google `groundingChunks`,
+ * OpenAI/Anthropic web-search `toolResults`, and falls back to inline text URLs
+ * only when the provider returned no structured sources.
+ */
+export function extractGroundedSources(result: RawGroundedGenerationLike): LlmGroundedSource[] {
+  const providerSources = new Map<string, LlmGroundedSource>();
+
+  if (Array.isArray(result.sources)) {
+    for (const src of result.sources) {
+      if (!isRecord(src)) continue;
+      if (src.sourceType === "url" || typeof src.url === "string") {
+        addSource(providerSources, src.url, src.title);
+      }
+    }
+  }
+
+  if (isRecord(result.providerMetadata) && isRecord(result.providerMetadata.google)) {
+    const googleMeta = result.providerMetadata.google;
+    collectGoogleGroundingChunks(googleMeta.groundingMetadata, providerSources);
+    if (Array.isArray(googleMeta.groundingMetadataPerRequest)) {
+      for (const meta of googleMeta.groundingMetadataPerRequest) {
+        collectGoogleGroundingChunks(meta, providerSources);
+      }
+    }
+  }
+
+  collectToolResultSources(result.toolResults, providerSources);
+
+  if (providerSources.size > 0) {
+    return Array.from(providerSources.values());
+  }
+
+  return extractInlineUrls(result.text);
+}
+
+function shouldFallbackFromGroundingError(
+  error: unknown,
+  provider: LlmProviderId,
+  secrets?: readonly (string | undefined)[],
+): boolean {
+  const sanitized = sanitizeLlmError(error, provider, secrets);
+  if (
+    sanitized.code === "LLM_UNAUTHORIZED" ||
+    sanitized.code === "LLM_RATE_LIMITED" ||
+    sanitized.code === "LLM_TIMEOUT"
+  ) {
+    return false;
+  }
+  if (sanitized.retryable) {
+    return false;
+  }
+  return true;
+}
+
+function buildGroundedConfig(config: LlmRuntimeConfig): {
+  groundedModel: LanguageModel | null;
+  fallbackChatModel: LanguageModel | null;
+  tools: ToolSet | null;
+  staticUsedWebSearch: boolean;
+} {
+  switch (config.provider) {
+    case "google": {
+      const googleProvider = createGoogleGenerativeAI({
+        apiKey: config.apiKey,
+        ...(config.baseURL ? { baseURL: config.baseURL } : {}),
+      });
+      const googleSearchTool = googleProvider.tools?.googleSearch?.({});
+      if (!googleSearchTool) {
+        return {
+          groundedModel: null,
+          fallbackChatModel: null,
+          tools: null,
+          staticUsedWebSearch: false,
+        };
+      }
+      return {
+        groundedModel: googleProvider(config.model),
+        fallbackChatModel: googleProvider(config.model),
+        tools: { google_search: googleSearchTool } as ToolSet,
+        staticUsedWebSearch: false,
+      };
+    }
+    case "openai": {
+      if (config.baseURL) {
+        return {
+          groundedModel: null,
+          fallbackChatModel: null,
+          tools: null,
+          staticUsedWebSearch: false,
+        };
+      }
+      const openaiProvider = createOpenAI({ apiKey: config.apiKey });
+      const webSearchTool = openaiProvider.tools?.webSearch?.({});
+      if (!webSearchTool) {
+        return {
+          groundedModel: null,
+          fallbackChatModel: null,
+          tools: null,
+          staticUsedWebSearch: false,
+        };
+      }
+      return {
+        groundedModel: openaiProvider.responses(config.model),
+        fallbackChatModel: openaiProvider.chat(config.model),
+        tools: { web_search: webSearchTool } as ToolSet,
+        staticUsedWebSearch: false,
+      };
+    }
+    case "anthropic": {
+      const anthropicProvider = createAnthropic({
+        apiKey: config.apiKey,
+        ...(config.baseURL ? { baseURL: config.baseURL } : {}),
+      });
+      const webSearchTool = anthropicProvider.tools?.webSearch_20250305?.({});
+      if (!webSearchTool) {
+        return {
+          groundedModel: null,
+          fallbackChatModel: null,
+          tools: null,
+          staticUsedWebSearch: false,
+        };
+      }
+      return {
+        groundedModel: anthropicProvider(config.model),
+        fallbackChatModel: anthropicProvider(config.model),
+        tools: { web_search: webSearchTool } as ToolSet,
+        staticUsedWebSearch: false,
+      };
+    }
+    case "openrouter": {
+      const isOnlineModel = config.model.trim().toLowerCase().endsWith(":online");
+      return {
+        groundedModel: null,
+        fallbackChatModel: null,
+        tools: null,
+        staticUsedWebSearch: isOnlineModel,
+      };
+    }
+    case "openai-compat":
+    case "ollama":
+      return {
+        groundedModel: null,
+        fallbackChatModel: null,
+        tools: null,
+        staticUsedWebSearch: false,
+      };
+  }
+}
+
 export function createLlmClient(config: LlmRuntimeConfig): LlmClient {
   const model = resolveLanguageModel(config);
   const secrets = config.apiKey ? [config.apiKey] : undefined;
@@ -206,7 +479,82 @@ export function createLlmClient(config: LlmRuntimeConfig): LlmClient {
 
     async generateText(opts: LlmGenerateTextOptions): Promise<LlmGenerateTextResult> {
       try {
-        const result = await generateText({
+        if (!opts.grounding) {
+          const result = await generateText({
+            model,
+            system: opts.system,
+            prompt: opts.prompt,
+            temperature: opts.temperature ?? defaultTemperature,
+            maxOutputTokens: opts.maxOutputTokens,
+            abortSignal: opts.signal,
+          });
+          return {
+            text: result.text,
+            usage: result.usage
+              ? {
+                  inputTokens: result.usage.inputTokens,
+                  outputTokens: result.usage.outputTokens,
+                  totalTokens: result.usage.totalTokens,
+                }
+              : undefined,
+          };
+        }
+
+        const grounded = buildGroundedConfig(config);
+
+        if (grounded.groundedModel && grounded.tools) {
+          try {
+            const groundedResult = await generateText({
+              model: grounded.groundedModel,
+              system: opts.system,
+              prompt: opts.prompt,
+              tools: grounded.tools,
+              temperature: opts.temperature ?? defaultTemperature,
+              maxOutputTokens: opts.maxOutputTokens,
+              abortSignal: opts.signal,
+            });
+            const sources = extractGroundedSources(groundedResult);
+            return {
+              text: groundedResult.text,
+              usage: groundedResult.usage
+                ? {
+                    inputTokens: groundedResult.usage.inputTokens,
+                    outputTokens: groundedResult.usage.outputTokens,
+                    totalTokens: groundedResult.usage.totalTokens,
+                  }
+                : undefined,
+              sources,
+              usedWebSearch: true,
+            };
+          } catch (groundingError) {
+            if (!shouldFallbackFromGroundingError(groundingError, providerId, secrets)) {
+              throw groundingError;
+            }
+            // Fall back cleanly to standard ungrounded chat and report usedWebSearch: false honestly.
+            const fallbackResult = await generateText({
+              model: grounded.fallbackChatModel ?? model,
+              system: opts.system,
+              prompt: opts.prompt,
+              temperature: opts.temperature ?? defaultTemperature,
+              maxOutputTokens: opts.maxOutputTokens,
+              abortSignal: opts.signal,
+            });
+            return {
+              text: fallbackResult.text,
+              usage: fallbackResult.usage
+                ? {
+                    inputTokens: fallbackResult.usage.inputTokens,
+                    outputTokens: fallbackResult.usage.outputTokens,
+                    totalTokens: fallbackResult.usage.totalTokens,
+                  }
+                : undefined,
+              sources: extractGroundedSources(fallbackResult),
+              usedWebSearch: false,
+            };
+          }
+        }
+
+        const ungroundedResult = await generateText({
           model,
           system: opts.system,
           prompt: opts.prompt,
@@ -215,14 +563,16 @@ export function createLlmClient(config: LlmRuntimeConfig): LlmClient {
           abortSignal: opts.signal,
         });
         return {
-          text: result.text,
-          usage: result.usage
+          text: ungroundedResult.text,
+          usage: ungroundedResult.usage
             ? {
-                inputTokens: result.usage.inputTokens,
-                outputTokens: result.usage.outputTokens,
-                totalTokens: result.usage.totalTokens,
+                inputTokens: ungroundedResult.usage.inputTokens,
+                outputTokens: ungroundedResult.usage.outputTokens,
+                totalTokens: ungroundedResult.usage.totalTokens,
               }
             : undefined,
+          sources: extractGroundedSources(ungroundedResult),
+          usedWebSearch: grounded.staticUsedWebSearch,
         };
       } catch (error) {
         throw sanitizeLlmError(error, providerId, secrets);

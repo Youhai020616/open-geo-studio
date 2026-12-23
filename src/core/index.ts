@@ -1,8 +1,15 @@
 export * from "./audit/index.js";
 export * from "./config.js";
 export * from "./engine/index.js";
+export * from "./impact/index.js";
 export * from "./providers/image/index.js";
+export {
+  extractGroundedSources,
+  extractInlineUrls,
+  type RawGroundedGenerationLike,
+} from "./providers/llm/factory.js";
 export * from "./providers/llm/index.js";
+export type { LlmGroundedSource } from "./providers/llm/interface.js";
 export {
   type AllowedImageMime,
   type AssetReader,
@@ -91,6 +98,7 @@ export {
   generateStorageId,
   type ImageDimensions,
   type InsertAssetRecordInput,
+  LATEST_SCHEMA_VERSION,
   type LocalAssetReader,
   LocalAssetStore,
   type LocalAssetStoreOptions,

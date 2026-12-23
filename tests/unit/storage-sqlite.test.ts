@@ -167,7 +167,7 @@ describe("SqliteStorage migrations and PRAGMAs", () => {
   it("runs idempotent migrations in :memory: with foreign_keys and busy_timeout enabled", async () => {
     const storage = await openSqliteStorage({ dbPath: ":memory:" });
     try {
-      expect(storage.getAppliedMigrations().map((m) => m.version)).toEqual([1]);
+      expect(storage.getAppliedMigrations().map((m) => m.version)).toEqual([1, 2]);
       expect(storage.runMigrations()).toEqual([]);
       expect(storage.getPragma("foreign_keys")).toBe(1);
       expect(storage.getPragma("busy_timeout")).toBe(5000);

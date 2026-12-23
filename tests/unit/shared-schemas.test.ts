@@ -306,7 +306,16 @@ describe("shared domain schemas", () => {
     });
     expect(assetList.total).toBe(1);
 
-    expect(HISTORY_TYPES).toEqual(["geo_audit", "article", "repurpose", "visual_card"]);
+    expect(HISTORY_TYPES).toEqual([
+      "geo_audit",
+      "article",
+      "repurpose",
+      "visual_card",
+      "competitor_gap",
+      "fact_audit",
+      "action_plan",
+      "impact_snapshot",
+    ]);
     const summary = HistorySummarySchema.parse({
       id: "hist_1",
       type: "geo_audit",

@@ -200,6 +200,13 @@ export function LibraryPage({ onRestoreHistory }: LibraryPageProps) {
         return Layers;
       case "visual_card":
         return LayoutGrid;
+      case "competitor_gap":
+      case "fact_audit":
+        return Search;
+      case "action_plan":
+        return FileText;
+      case "impact_snapshot":
+        return Clock;
     }
   };
 
@@ -213,6 +220,14 @@ export function LibraryPage({ onRestoreHistory }: LibraryPageProps) {
         return t("library.filterRepurpose");
       case "visual_card":
         return t("library.filterCard");
+      case "competitor_gap":
+        return "Competitor Gap";
+      case "fact_audit":
+        return "Fact Audit";
+      case "action_plan":
+        return "Action Plan";
+      case "impact_snapshot":
+        return "Impact Snapshot";
     }
   };
 

@@ -1,4 +1,8 @@
 export {
+  type GenerateActionPlanOptions,
+  generateGeoActionPlan,
+} from "./action-plan.js";
+export {
   buildArticleJsonLd,
   buildLlmsTxtSnippet,
   type ExtractedFaqItem,
@@ -28,6 +32,12 @@ export {
   extractBrandDna,
   extractBrandDnaHeuristic,
 } from "./brand-dna.js";
+export {
+  classifyCitationSource,
+  normalizeDomain,
+  type ProbeAiCitationsOptions,
+  probeAiCitations,
+} from "./citation-probe.js";
 export {
   type GeneratePromptFanoutOptions,
   generatePromptFanout,
