@@ -12,6 +12,7 @@
     "geo-studio": "./dist/cli/index.js"
   },
   "files": [
+    "assets",
     "dist",
     "skills",
     "LICENSE",
